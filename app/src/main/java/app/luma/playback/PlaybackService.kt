@@ -117,6 +117,8 @@ class PlaybackService : MediaSessionService() {
     private fun save() {
         if (restoring || !::player.isInitialized) return
         val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+        app.luma.perf.PerfTrace.hit("queue.save")
+        repeat(ids.size) { app.luma.perf.PerfTrace.hit("queue.rowsWritten") }
         val idx = player.currentMediaItemIndex
         val pos = player.currentPosition.coerceAtLeast(0)
         val shuffle = player.shuffleModeEnabled
