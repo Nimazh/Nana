@@ -17,6 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,55 +40,15 @@ enum class Tab(val icon: ImageVector, val label: Int) {
     SETTINGS(Icons.Rounded.Settings, R.string.nav_settings),
 }
 
-/**
- * The playback dock is Nana's only Liquid Glass surface: one floating container that groups the mini-player and the
- * tab bar, so there is a single backdrop capture instead of two stacked translucent pills. Inner shapes are
- * concentric with the dock: radius 30, 8 dp inset -> 22 dp cover and nav capsule radii.
- */
-val DockShape = RoundedCornerShape(30.dp)
-private val MiniRowHeight = 60.dp
-private val NavRowHeight = 60.dp
 private val DockBottom = 12.dp
 
-/** Height reserved under scrolling content so the last row scrolls fully clear of the dock. */
-fun chromeReserve(hasMini: Boolean) = (if (hasMini) MiniRowHeight + 1.dp else 0.dp) + NavRowHeight + DockBottom + 16.dp
+/** Height reserved under scrolling content so the last row scrolls fully clear of the dock, expanded or minimized. */
+fun chromeReserve(hasMini: Boolean) = dockReserve(hasMini) + DockBottom + 16.dp
 
-/** Tab row content. Glass comes from the dock that hosts it, never from the row itself. */
-@Composable
-fun FloatingNav(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(NavRowHeight)
-            .selectableGroup()
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Tab.entries.forEach { tab ->
-            val sel = tab == current
-            val label = stringResource(tab.label)
-            // 64 x 48 dp hit target; the visible selection is a 40 dp capsule, concentric with the dock corner.
-            Box(
-                Modifier
-                    .size(64.dp, 48.dp)
-                    .clip(CircleShape)
-                    .selectable(selected = sel, role = Role.Tab, onClick = { onSelect(tab) })
-                    .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(56.dp, 40.dp).background(if (sel) Nana.Blue else Color.Transparent, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(tab.icon, null, tint = if (sel) Nana.OnBlue else Nana.Text.copy(alpha = 0.74f), modifier = Modifier.size(22.dp))
-                }
-            }
-        }
-    }
-}
-
-/** Mini-player row content (cover, title, play/pause). It sits inside the dock and has no glass of its own. */
+/**
+ * The bottom accessory: cover, title, artist and play/pause on its own glass capsule. When the bar minimizes it moves
+ * inline and keeps only the cover and play/pause; the text fades with the dock's progress (draw phase only).
+ */
 @Composable
 fun MiniPlayer(
     track: Track,
@@ -94,48 +58,40 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
 ) {
+    val progress = LocalDockProgress.current
     Row(
         modifier
-            .fillMaxWidth()
-            .height(MiniRowHeight)
+            .fillMaxSize()
+            .clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.cd_open_now_playing), onClick = onOpen)
-            .padding(start = 8.dp, end = 8.dp),
+            .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.art, track.id, coverModifier.size(44.dp), CircleShape, iconSize = 18.dp, sizeHint = 44.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Artwork(track.art, track.id, coverModifier.size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+                .graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
+        ) {
             Text(track.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        CircleIconButton(
+        IconButtonPlain(
             icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
             onClick = onToggle,
-            size = 44.dp,
-            container = Color.White.copy(alpha = 0.10f),
-            iconSize = 22.dp,
         )
     }
 }
 
-/**
- * One glass container for playback and navigation. The mini-player slot keeps its height while its content fades
- * (during the Now Playing transition), so the dock never resizes mid-animation.
- */
+/** 48 dp icon button without a fill, for the accessory. */
 @Composable
-fun PlaybackDock(
-    tab: Tab,
-    onTab: (Tab) -> Unit,
-    modifier: Modifier = Modifier,
-    mini: (@Composable () -> Unit)? = null,
-) {
-    Column(modifier.widthIn(max = 420.dp).fillMaxWidth().glass(DockShape)) {
-        if (mini != null) {
-            Box(Modifier.fillMaxWidth().height(MiniRowHeight)) { mini() }
-            Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(1.dp).background(Nana.DockDivider))
-        }
-        FloatingNav(tab, onTab)
-    }
+fun IconButtonPlain(icon: ImageVector, contentDescription: String, onClick: () -> Unit, tint: Color = Nana.Text, size: Dp = 48.dp, iconSize: Dp = 26.dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(iconSize)) }
 }
 
 data class Notice(val text: String, val id: Long = System.nanoTime())
@@ -163,8 +119,8 @@ fun NoticePill(notice: Notice?, onDismiss: () -> Unit, modifier: Modifier = Modi
 }
 
 /**
- * Shared layout of the main screens: content underneath, floating mini-player and navigation on top.
- * Used by the app and by the screenshot tests so both render the same geometry.
+ * Shared layout of the main screens: content underneath, the floating glass dock on top. Used by the app and by the
+ * screenshot tests so both render the same geometry. Nested scroll from any content list drives minimize-on-scroll.
  */
 @Composable
 fun AppChrome(
@@ -180,16 +136,22 @@ fun AppChrome(
     onDismissNotice: () -> Unit = {},
     contentModifier: Modifier = Modifier,
     miniPlayer: (@Composable (Modifier) -> Unit)? = null,
+    onSearch: () -> Unit = { onTab(Tab.SEARCH) },
+    dockState: DockState = rememberDockState(),
+    reduceMotion: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val hasMini = miniTrack != null
+    val density = LocalDensity.current
+    val scroll = remember(dockState, density) { dockState.connection(density) }
     Box(modifier.fillMaxSize().background(Nana.Bg)) {
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // Reserve the expanded height in both states: the list never re-lays out when the bar minimizes.
         val reserve = bottomInset + chromeReserve(hasMini)
-        Box(contentModifier.fillMaxSize()) {
+        Box(contentModifier.fillMaxSize().nestedScroll(scroll)) {
             content(PaddingValues(bottom = reserve))
         }
-        // Scroll edge effect: content fades toward midnight as it passes under the dock, so the dock stays legible
+        // Scroll edge effect: content fades toward midnight as it passes under the dock, so labels stay legible
         // over bright artwork. A static gradient: drawn once, nothing animates.
         Box(
             Modifier
@@ -208,9 +170,10 @@ fun AppChrome(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NoticePill(notice, onDismissNotice, Modifier.padding(bottom = 10.dp))
-            PlaybackDock(
-                tab, onTab,
-                mini = if (miniTrack == null) null else {
+            GlassDock(
+                current = tab, onTab = { dockState.expand(); onTab(it) }, onSearch = { dockState.expand(); onSearch() },
+                state = dockState, reduceMotion = reduceMotion,
+                accessory = if (miniTrack == null) null else {
                     {
                         if (miniPlayer != null) miniPlayer(Modifier)
                         else if (showMini) MiniPlayer(miniTrack, isPlaying, onOpenNowPlaying, onToggle)

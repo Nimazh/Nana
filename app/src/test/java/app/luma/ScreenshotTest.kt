@@ -70,10 +70,14 @@ class ScreenshotTest {
 
     private var glassOn = false
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    private fun shot(name: String, rtl: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {
             val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
-            androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn),
+                LocalRecordSpin provides false,
+                androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) {
                 NanaTheme { content() }
             }
         }
@@ -82,14 +86,17 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState()) =
-        AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}, contentModifier = hazeMod()) { pad ->
+    private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState(), collapsed: Boolean = false) =
+        AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}, contentModifier = hazeMod(), dockState = dock(collapsed)) { pad ->
             HomeScreen(lib, player, "Nima", access, 0, {}, HomeActions(), pad, hour = 20)
         }
 
     @Composable
-    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false) =
-        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, androidx.compose.ui.graphics.Color(t.accent ?: 0xFF3B3548), NowPlayingActions())
+    private fun dock(collapsed: Boolean) = androidx.compose.runtime.remember { DockState().also { if (collapsed) it.collapse() } }
+
+    @Composable
+    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false, source: String = "All songs") =
+        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, androidx.compose.ui.graphics.Color.Unspecified, NowPlayingActions(), sourceLabel = source)
 
     @Composable
     private fun hazeMod(): Modifier {
@@ -100,9 +107,9 @@ class ScreenshotTest {
     private fun lyricsOf(t: Track) = t.lyricsAsset?.let { a -> ctx.assets.open(a).bufferedReader().use { LrcParser.parse(it.readText()) } }
 
     @Composable
-    private fun MyMusic(lib: LibraryState, player: PlayerUiState, access: MusicAccess = MusicAccess.GRANTED, chip: Int = 0, notice: Notice? = null) {
+    private fun MyMusic(lib: LibraryState, player: PlayerUiState, access: MusicAccess = MusicAccess.GRANTED, chip: Int = 0, notice: Notice? = null, collapsed: Boolean = false) {
         val current = player.currentId?.let { lib.byId[it] }
-        AppChrome(Tab.LIBRARY, {}, current, player.isPlaying, {}, {}, notice = notice, contentModifier = hazeMod()) { pad ->
+        AppChrome(Tab.LIBRARY, {}, current, player.isPlaying, {}, {}, notice = notice, contentModifier = hazeMod(), dockState = dock(collapsed)) { pad ->
             MyMusicScreen(lib, player, access, chip, {}, SortOrder.TITLE, showBack = true, actions = LibraryActions(), contentPadding = pad)
         }
     }
@@ -229,5 +236,47 @@ class ScreenshotTest {
                 DetailScreen(DetailKind.ALBUM, album.title, album.artist + " · 2 songs", album.art, album.tracks, p, DetailActions(), pad)
             }
         }
+    }
+
+    // ---- 0.4.0: Liquid Glass tab bar and vinyl Now Playing ----
+
+    @Test fun s01c_homeCollapsed() { glassOn = true; shot("01c_home_collapsed") { Home(demoLibrary(), collapsed = true) } }
+
+    @Test fun s01d_homePlayingExpanded() {
+        val lib = userLibrary(); glassOn = true
+        shot("01d_home_playing") { Home(lib, MusicAccess.GRANTED, lib.userTracks[1], playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Test fun s03c_myMusicCollapsed() {
+        val lib = userLibrary(); glassOn = true
+        shot("03c_my_music_collapsed") { MyMusic(lib, playing(lib.userTracks[1], lib.userTracks), collapsed = true) }
+    }
+
+    @Test fun s07b_searchFocused() {
+        glassOn = true
+        shot("07b_search_focused") {
+            AppChrome(Tab.SEARCH, {}, null, false, {}, {}, contentModifier = hazeMod()) { pad -> SearchScreen(demoLibrary(), PlayerUiState(), "", {}, true, LibraryActions(), pad) }
+        }
+    }
+
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun s23_nowPlayingNarrow() = shot("23_now_playing_narrow_320dp") { NowPlaying(d("low-tide-letters"), null, 25_000, source = "Tidelines") }
+
+    @Config(qualifiers = "w600dp-h960dp-xhdpi")
+    @Test fun s24_nowPlayingWide() = shot("24_now_playing_wide_600dp") { NowPlaying(d("neon-orchard"), null, 61_000, source = "Orchard EP") }
+
+    @Test fun s25_myMusicRtl() {
+        val lib = mixedLibrary(); glassOn = true
+        shot("25_my_music_rtl", rtl = true) { MyMusic(lib, playing(lib.userTracks[3], lib.userTracks)) }
+    }
+
+    @Test fun s26_myMusicCollapsedRtl() {
+        val lib = mixedLibrary(); glassOn = true
+        shot("26_my_music_collapsed_rtl", rtl = true) { MyMusic(lib, playing(lib.userTracks[3], lib.userTracks), collapsed = true) }
+    }
+
+    @Test fun s27_homeCollapsedGlassOff() {
+        val lib = userLibrary(); glassOn = false
+        shot("27_home_collapsed_glass_off") { Home(lib, MusicAccess.GRANTED, lib.userTracks[1], playing(lib.userTracks[1], lib.userTracks), collapsed = true) }
     }
 }

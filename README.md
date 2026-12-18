@@ -118,3 +118,11 @@ Connect a physical phone (USB debugging on), load a large local library (300+ tr
 
 Results and Perfetto traces: `benchmark/build/outputs/connected_android_test_additional_output/`. Compare runs only on
 the same device, refresh rate, dataset and build. Frame budget: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz.
+
+
+## 0.4.0
+
+Liquid Glass tab bar (tab capsule, separate Search circle, mini-player bottom accessory, minimize on scroll) and a
+flat vinyl Now Playing. Details in DESIGN.md. New harness cases: `f_dockScroll`, `g_recordSpin`, `h_dockToggle`
+(`perf/comparison-0.4.0.json`). New Macrobenchmark journeys: `dockCollapseExpand`, `recordSpin` (need a phone).
+JetBrains Mono is bundled under the OFL (`FONT-LICENSE-JETBRAINS-MONO-OFL.txt`).

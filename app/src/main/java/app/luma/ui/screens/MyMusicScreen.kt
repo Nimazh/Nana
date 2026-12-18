@@ -61,6 +61,7 @@ fun MyMusicScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    app.luma.perf.TraceRecompose("MyMusic.body")
     val showDemoChip = library.hasUserLibrary && library.demoTracks.isNotEmpty()
     val chips = buildList {
         add(stringResource(R.string.chip_all)); add(stringResource(R.string.chip_albums)); add(stringResource(R.string.chip_artists))

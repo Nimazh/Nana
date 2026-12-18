@@ -86,7 +86,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val lyrics = LrcParser.parse(ctx.assets.open(t.lyricsAsset!!).bufferedReader().readText())
         val pos = MutableStateFlow(0L)
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } }
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(LocalRecordSpin provides false) { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } } }
         compose.waitForIdle(); PerfTrace.reset()
         val ticks = 40 // 10 s of playback at the 250 ms tick, crossing two lyric lines
         for (i in 1..ticks) { pos.value = 2_000L + i * 250L; compose.waitForIdle() }
@@ -98,8 +98,8 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val pos = MutableStateFlow(7_000L)
         var seeks = 0; var lastSeek = -1L
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
-            NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } }
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(LocalRecordSpin provides false) { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
+            NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } } }
         compose.waitForIdle(); PerfTrace.reset()
         val bar = compose.onNodeWithContentDescription("Playback position")
         val moves = 30
@@ -155,5 +155,70 @@ class PerfHarnessTest {
         }
         compose.waitForIdle()
         record("accent", mapOf("opens" to 5, "paletteComputations" to PerfTrace.count("accent.compute")))
+    }
+
+    /** Scrolls My Music inside the real chrome. Rows entering the viewport compose in both builds; any extra count is caused by the dock. */
+    @Test fun f_dockScroll() {
+        val lib = bigLibrary(200)
+        val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
+        compose.setContent { app.luma.ui.theme.NanaTheme {
+            AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}) { pad ->
+                MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), pad)
+            }
+        } }
+        compose.waitForIdle(); PerfTrace.reset()
+        val list = compose.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.35f, durationMillis = 400) }
+        compose.waitForIdle()
+        val downRows = PerfTrace.count("MediaRow"); val downDock = PerfTrace.count("Dock"); val downBody = PerfTrace.count("MyMusic.body")
+        PerfTrace.reset()
+        list.performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.6f, durationMillis = 400) }
+        compose.waitForIdle()
+        record("dockScroll", mapOf("rowsOnScrollDown" to downRows, "dockRecompositionsDown" to downDock, "screenBodyDown" to downBody,
+            "rowsOnScrollUp" to PerfTrace.count("MediaRow"), "dockRecompositionsUp" to PerfTrace.count("Dock"), "screenBodyUp" to PerfTrace.count("MyMusic.body")))
+    }
+
+    /** Two seconds of playback frames on Now Playing with the clock driven by hand. */
+    @Test fun g_recordSpin() {
+        val t = demo.first { it.id == "demo:low-tide-letters" }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), MutableStateFlow(20_000L), false, null, Color(0xFF555577), NowPlayingActions()) } }
+        compose.mainClock.advanceTimeBy(600)
+        PerfTrace.reset()
+        val frames = 120
+        repeat(frames) { compose.mainClock.advanceTimeByFrame() }
+        record("recordSpin", mapOf("frames" to frames, "rotationSteps" to PerfTrace.count("Record.frame"),
+            "screenBody" to PerfTrace.count("NowPlaying.body"), "record" to PerfTrace.count("Record"), "seek" to PerfTrace.count("Seek"),
+            "grooveCacheBuilds" to PerfTrace.count("Record.grooves")))
+    }
+
+    /** Collapses and expands the dock frame by frame: rows, the screen body and Now Playing must not recompose. */
+    @Test fun h_dockToggle() {
+        val lib = bigLibrary(200)
+        val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
+        val dock = DockState()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { app.luma.ui.theme.NanaTheme {
+            AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}, dockState = dock) { pad ->
+                MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), pad)
+            }
+        } }
+        compose.mainClock.advanceTimeBy(500)
+        PerfTrace.reset()
+        val before = compose.onNodeWithContentDescription("Search").getBoundsInRoot()
+        compose.runOnUiThread { dock.collapse(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        repeat(40) { compose.mainClock.advanceTimeByFrame() }
+        val after = compose.onNodeWithContentDescription("Search").getBoundsInRoot()
+        val collapsedOk = (after.bottom - after.top) < (before.bottom - before.top)
+        val cRows = PerfTrace.count("MediaRow"); val cBody = PerfTrace.count("MyMusic.body"); val cDock = PerfTrace.count("Dock")
+        PerfTrace.reset()
+        compose.runOnUiThread { dock.expand(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        repeat(40) { compose.mainClock.advanceTimeByFrame() }
+        val expandedOk = compose.onNodeWithContentDescription("My Music").isDisplayed()
+        record("dockToggle", mapOf("framesEachWay" to 40, "searchHeightBefore" to "${before.bottom - before.top}", "searchHeightCollapsed" to "${after.bottom - after.top}",
+            "collapsed" to collapsedOk, "expandedAgain" to expandedOk,
+            "rowsOnCollapse" to cRows, "screenBodyOnCollapse" to cBody, "dockRecompositionsOnCollapse" to cDock,
+            "rowsOnExpand" to PerfTrace.count("MediaRow"), "screenBodyOnExpand" to PerfTrace.count("MyMusic.body"),
+            "dockRecompositionsOnExpand" to PerfTrace.count("Dock")))
     }
 }

@@ -29,12 +29,28 @@ object Nana {
     /** Opaque tinted fallback used when live blur is off or unsupported. */
     val GlassFallback = Color(0xF2152040)
     /** Blue-violet tint laid over the live blur. */
-    val GlassTint = Color(0xCC182550)
+    val GlassTint = Color(0xD9182550)
     /** Secondary text on glass: lighter than Muted so it stays readable even over a white cover. */
     val GlassSecondary = Color(0xFFD3DAEC)
     /** Hairline between the mini-player and tab rows inside the dock. */
     val DockDivider = Color(0x1AF4F7FF)
 }
+
+/** Now Playing is flat and matte: no glass, gradients or artwork wash. */
+object Np {
+    val Bg = Color(0xFF05070D)          // near-black
+    val Text = Color(0xFFF4F7FF)        // ice white: text, icons, disc, elapsed track
+    val Secondary = Color(0xFF7D879E)   // blue-zinc: secondary text and the unplayed track
+    val Label = Nana.Blue               // record label only
+    val LabelInk = Color(0xFF0A1532)    // tiny text on the blue label
+    val Groove = Color(0x14000000)      // faint grooves on the white disc
+}
+
+/** JetBrains Mono (OFL) for the Now Playing wordmark, source button, title, artist and times. */
+val Mono = FontFamily(
+    Font(R.font.mono_regular, FontWeight.Normal),
+    Font(R.font.mono_medium, FontWeight.Medium),
+)
 
 val Jakarta = FontFamily(
     Font(R.font.jakarta_regular, FontWeight.Normal),

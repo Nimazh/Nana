@@ -37,7 +37,6 @@
     <string name="section_artists">Artists</string>
     <string name="see_all">See all</string>
     <string name="by_artist">By %1$s</string>
-    <string name="now_playing">Now Playing</string>
     <string name="cd_back">Back</string>
     <string name="cd_like">Add to Liked Songs</string>
     <string name="cd_unlike">Remove from Liked Songs</string>
@@ -54,10 +53,8 @@
     <string name="cd_open_now_playing">Open Now Playing</string>
     <string name="cd_play_track">Play %1$s</string>
     <string name="cd_pause_track">Pause %1$s</string>
-    <string name="cd_cover">Cover of %1$s</string>
     <string name="cd_more">More options</string>
     <string name="lyrics_unsynced">Lyrics · not synced</string>
-    <string name="cd_open_lyrics">Show full lyrics</string>
     <string name="lyrics_title">Lyrics</string>
     <string name="playing_label">Playing</string>
     <string name="paused_label">Paused</string>
@@ -180,4 +177,22 @@
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
+    <string name="cd_show_tabs">Show tabs. Current: %1$s</string>
+    <string name="np_wordmark">nana</string>
+    <string name="np_playing_from">Playing from %1$s</string>
+    <string name="np_source_all">All songs</string>
+    <string name="np_source_liked">Liked songs</string>
+    <string name="np_source_queue">Queue</string>
+    <string name="cd_open_queue">Open queue</string>
+    <string name="cd_share">Share song</string>
+    <string name="share_text">%1$s — %2$s</string>
+    <string name="share_title">Share song</string>
+    <string name="cd_output">Output device</string>
+    <string name="cd_repeat">Repeat</string>
+    <string name="cd_lyrics">Lyrics</string>
+    <string name="menu_go_album">Go to album</string>
+    <string name="menu_go_artist">Go to artist</string>
+    <string name="menu_add_playlist">Add to playlist</string>
+    <string name="menu_lyrics">Lyrics</string>
+    <string name="cd_record">Record: %1$s</string>
 </resources>

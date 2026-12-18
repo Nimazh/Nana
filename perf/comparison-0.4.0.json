@@ -1,0 +1,112 @@
+{
+ "before_0.3.0": {
+  "recordSpin": {
+   "frames": 120,
+   "screenBody": 0,
+   "record": 0,
+   "seek": 0,
+   "drawsRecorded": 0
+  },
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "dockScroll": {
+   "rowsOnScrollDown": 6,
+   "dockRecompositionsDown": 0,
+   "screenBodyDown": 0,
+   "rowsOnScrollUp": 4,
+   "dockRecompositionsUp": 0,
+   "screenBodyUp": 0
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 28,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 2,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 2484,
+   "jvmMsPerJump": 99,
+   "mainThreadCpuMsPerJump": 97,
+   "rowCompositions": 325
+  }
+ },
+ "after_0.4.0": {
+  "recordSpin": {
+   "frames": 120,
+   "rotationSteps": 120,
+   "screenBody": 0,
+   "record": 0,
+   "seek": 0,
+   "grooveCacheBuilds": 0
+  },
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "dockScroll": {
+   "rowsOnScrollDown": 6,
+   "dockRecompositionsDown": 1,
+   "screenBodyDown": 0,
+   "rowsOnScrollUp": 4,
+   "dockRecompositionsUp": 1,
+   "screenBodyUp": 0
+  },
+  "dockToggle": {
+   "framesEachWay": 40,
+   "searchHeightBefore": "62.0.dp",
+   "searchHeightCollapsed": "56.0.dp",
+   "collapsed": true,
+   "expandedAgain": true,
+   "rowsOnCollapse": 0,
+   "screenBodyOnCollapse": 0,
+   "dockRecompositionsOnCollapse": 1,
+   "rowsOnExpand": 0,
+   "screenBodyOnExpand": 0,
+   "dockRecompositionsOnExpand": 1
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 29,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 0,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 2435,
+   "jvmMsPerJump": 97,
+   "mainThreadCpuMsPerJump": 95,
+   "rowCompositions": 325
+  }
+ }
+}

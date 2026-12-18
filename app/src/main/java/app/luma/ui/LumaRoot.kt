@@ -81,6 +81,23 @@ fun rememberLyrics(track: Track?, load: suspend (Track) -> Lyrics?): Lyrics? {
     return lyrics
 }
 
+/** What Now Playing says it is playing from, derived from the queue so it also survives a restore. */
+fun playingFrom(queueIds: List<String>, lib: LibraryState, all: String, liked: String, queue: String): String {
+    if (queueIds.isEmpty()) return queue
+    val set = queueIds.toSet()
+    lib.playlists.firstOrNull { p -> p.tracks.map { it.id } == queueIds || (p.tracks.size == queueIds.size && p.tracks.map { it.id }.toSet() == set) }?.let { return it.name }
+    if (lib.likedIds.isNotEmpty() && lib.likedIds.toSet() == set) return liked
+    val tracks = queueIds.mapNotNull { lib.byId[it] }
+    if (tracks.size == queueIds.size && tracks.isNotEmpty()) {
+        if (tracks.size == lib.allTracks.size && lib.allTracks.map { it.id }.toSet() == set) return all
+        val albums = tracks.map { it.albumKey }.distinct()
+        if (albums.size == 1 && tracks.first().album.isNotBlank()) return tracks.first().album
+        val artists = tracks.map { it.artist }.distinct()
+        if (artists.size == 1 && artists.first().isNotBlank()) return artists.first()
+    }
+    return queue
+}
+
 private const val COVER_KEY = "now-playing-cover"
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -101,6 +118,10 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val reduceMotion = prefs.reduceMotion || systemAnimationsOff()
     val hazeState = remember { HazeState() }
+    val dockState = rememberDockState()
+    val route = vm.stack.lastOrNull()
+    // A new section or screen starts with the full bar.
+    LaunchedEffect(route) { dockState.expand() }
     val current = vm.currentTrack(lib, player)
     val hasTrack = current != null && player.queue.isNotEmpty()
 
@@ -120,6 +141,9 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                 notice = notice,
                 onDismissNotice = vm::dismissNotice,
                 contentModifier = Modifier.haze(hazeState, GlassStyle),
+                onSearch = vm::openSearch,
+                dockState = dockState,
+                reduceMotion = reduceMotion,
                 miniPlayer = { m ->
                     AnimatedVisibility(
                         visible = !vm.nowPlayingOpen,
@@ -148,19 +172,35 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                     rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
                 )
                 val controls = if (reduceMotion) Modifier else Modifier.animateEnterExit(
-                    enter = fadeIn(tween(160, delayMillis = 130)) + slideInVertically(tween(200, delayMillis = 110)) { it / 6 },
+                    enter = fadeIn(tween(160, delayMillis = 150)) + slideInVertically(tween(200, delayMillis = 130)) { it / 8 },
                     exit = fadeOut(tween(90)),
                 )
+                // The label lands first (280 ms shared bounds), then the white disc fades in around it.
+                val disc = if (reduceMotion) Modifier else Modifier.animateEnterExit(
+                    enter = fadeIn(tween(200, delayMillis = 120)) + scaleIn(tween(260, delayMillis = 100), initialScale = 0.92f),
+                    exit = fadeOut(tween(110)) + scaleOut(tween(160), targetScale = 0.94f),
+                )
+                val all = stringResource(R.string.np_source_all)
+                val likedName = stringResource(R.string.np_source_liked)
+                val queueName = stringResource(R.string.np_source_queue)
+                val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
                 NowPlayingScreen(
                     track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
-                    accent = rememberAccent(t),
+                    accent = Color.Unspecified,
                     actions = NowPlayingActions(
                         onBack = { vm.nowPlayingOpen = false }, onLike = { vm.toggleLike(t) }, onToggle = vm::togglePlay,
                         onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
-                        onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true },
+                        onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true }, onRepeat = vm::cycleRepeat,
+                        onSearch = { vm.nowPlayingOpen = false; vm.openSearch() },
+                        onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
+                        onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
+                        onAddToPlaylist = { vm.pickerTrack = t },
                     ),
                     coverModifier = cover,
                     controlsModifier = controls,
+                    discModifier = disc,
+                    sourceLabel = source,
+                    reduceMotion = reduceMotion,
                 )
             }
         }

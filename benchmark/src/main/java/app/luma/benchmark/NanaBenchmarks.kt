@@ -58,4 +58,16 @@ class NanaBenchmarks(private val glass: Boolean) {
             openNowPlaying()
         },
     ) { scrubSkipQueue() }
+
+    @Test fun dockCollapseExpand() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 8,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying(); openLibrary() },
+    ) { collapseExpandDock() }
+
+    @Test fun recordSpin() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 6,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { watchRecord() }
 }

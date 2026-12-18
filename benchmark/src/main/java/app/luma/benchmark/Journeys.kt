@@ -80,3 +80,26 @@ fun MacrobenchmarkScope.scrubSkipQueue() {
     device.pressBack()
     device.waitForIdle()
 }
+
+/**
+ * Minimize on scroll: a short scroll down collapses the tab bar (the capsule becomes "Show tabs…"), a short scroll
+ * up restores it. Repeated so FrameTimingMetric covers the spring in both directions while the list moves.
+ */
+fun MacrobenchmarkScope.collapseExpandDock(times: Int = 4) {
+    val list = device.findObject(By.scrollable(true)) ?: return
+    val b = list.visibleBounds
+    repeat(times) {
+        device.swipe(b.centerX(), b.top + b.height() * 2 / 3, b.centerX(), b.top + b.height() / 3, 24)
+        device.wait(Until.hasObject(By.descStartsWith("Show tabs")), WAIT)
+        device.swipe(b.centerX(), b.top + b.height() / 3, b.centerX(), b.top + b.height() * 2 / 3, 24)
+        device.wait(Until.hasObject(By.desc("Home")), WAIT)
+    }
+}
+
+/** Opens Now Playing and lets the record spin for a few seconds (rotation must not drop frames). */
+fun MacrobenchmarkScope.watchRecord(ms: Long = 3_000) {
+    if (!openNowPlaying()) return
+    Thread.sleep(ms)
+    device.pressBack()
+    device.waitForIdle()
+}
