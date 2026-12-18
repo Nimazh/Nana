@@ -4,6 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -12,45 +17,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.luma.R
 
-/** Nana palette: midnight base, matte ink-blue surfaces, electric-blue actions, violet ambience. */
+/**
+ * Palette accessors. Each reads the single immutable [NanaPalette] from [LocalPalette] during composition, so a theme
+ * change recomposes exactly the composables that read a color, once. Code that draws (drawBehind, Canvas) should
+ * capture `LocalPalette.current` and read it in the draw lambda instead.
+ */
 object Nana {
-    val Bg = Color(0xFF0B1020)          // midnight
-    val Raised = Color(0xFF141C33)      // ink blue, matte surfaces
-    val Raised2 = Color(0xFF1C2744)     // pressed / secondary buttons
-    val Sheet = Color(0xFF10172B)
-    val Text = Color(0xFFF4F7FF)        // ice white
-    val Muted = Color(0xFFAAB4CC)       // muted blue-zinc
-    val Blue = Color(0xFF86BDFF)        // electric blue: play/pause, seek thumb, active nav, selection
-    val OnBlue = Color(0xFF0A1532)      // dark ink on solid blue
-    val Violet = Color(0xFFAD92FF)      // ambient light, feature artwork treatments, small accents
-    val Periwinkle = Color(0xFFB4C2FF)
-    val Ink = Color(0xFF0E1330)         // text on light feature cards
-    val Hairline = Color(0x14F4F7FF)
-    /** Opaque tinted fallback used when live blur is off or unsupported. */
-    val GlassFallback = Color(0xF2152040)
-    /** Blue-violet tint laid over the live blur. */
-    val GlassTint = Color(0xD9182550)
-    /** Secondary text on glass: lighter than Muted so it stays readable even over a white cover. */
-    val GlassSecondary = Color(0xFFD3DAEC)
-    /** Hairline between the mini-player and tab rows inside the dock. */
-    val DockDivider = Color(0x1AF4F7FF)
+    val Bg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
+    val Raised: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.raised
+    val Raised2: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.raised2
+    val Sheet: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.sheet
+    val Hairline: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.hairline
+    val Text: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.text
+    val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+    val Disabled: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.disabled
+    val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
+    val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccent
+    val GlassFallback: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.glassFallback
+    val GlassSecondary: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.glassSecondary
 }
-
-/** Now Playing is flat and matte: no glass, gradients or artwork wash. */
-object Np {
-    val Bg = Color(0xFF05070D)          // near-black
-    val Text = Color(0xFFF4F7FF)        // ice white: text, icons, disc, elapsed track
-    val Secondary = Color(0xFF7D879E)   // blue-zinc: secondary text and the unplayed track
-    val Label = Nana.Blue               // record label only
-    val LabelInk = Color(0xFF0A1532)    // tiny text on the blue label
-    val Groove = Color(0x14000000)      // faint grooves on the white disc
-}
-
-/** JetBrains Mono (OFL) for the Now Playing wordmark, source button, title, artist and times. */
-val Mono = FontFamily(
-    Font(R.font.mono_regular, FontWeight.Normal),
-    Font(R.font.mono_medium, FontWeight.Medium),
-)
 
 val Jakarta = FontFamily(
     Font(R.font.jakarta_regular, FontWeight.Normal),
@@ -80,20 +65,27 @@ val NanaTypography = Typography(
 val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-fun NanaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Nana.Blue, onPrimary = Nana.OnBlue,
-            secondary = Nana.Violet, onSecondary = Nana.Ink,
-            background = Nana.Bg, onBackground = Nana.Text,
-            surface = Nana.Bg, onSurface = Nana.Text,
-            surfaceVariant = Nana.Raised, onSurfaceVariant = Nana.Muted,
-            surfaceContainer = Nana.Raised, surfaceContainerHigh = Nana.Raised2,
-            surfaceContainerHighest = Nana.Raised2, surfaceContainerLow = Nana.Sheet,
-            outline = Color(0x33F4F7FF), outlineVariant = Nana.Hairline,
-            error = Color(0xFFFF9BB0),
-        ),
-        typography = NanaTypography,
-        content = content,
-    )
+fun NanaTheme(palette: NanaPalette = NanaPalette.Default, content: @Composable () -> Unit) {
+    val p = palette
+    // Material's scheme is a static CompositionLocal: changing it recomposes everything below without skipping.
+    // Every Material component in Nana gets explicit palette colors, so the scheme only follows the background
+    // (a rare change) and never the accent.
+    val scheme = remember(p.choice.background) {
+        darkColorScheme(
+            primary = Color.White, onPrimary = Color.Black,
+            secondary = Color.White, onSecondary = Color.Black,
+            background = p.bg, onBackground = p.text,
+            surface = p.bg, onSurface = p.text,
+            surfaceVariant = p.raised, onSurfaceVariant = p.muted,
+            surfaceContainer = p.raised, surfaceContainerHigh = p.raised2,
+            surfaceContainerHighest = p.raised2, surfaceContainerLow = p.sheet,
+            outline = Color.White.copy(alpha = 0.20f), outlineVariant = p.hairline,
+            error = Color(0xFFFF8A8A),
+        )
+    }
+    val state = remember { mutableStateOf(p) }
+    SideEffect { state.value = p }
+    CompositionLocalProvider(LocalPalette provides p, LocalPaletteState provides state) {
+        MaterialTheme(colorScheme = scheme, typography = NanaTypography, content = content)
+    }
 }

@@ -79,3 +79,44 @@ source button, title, artist and times, with tabular figures; the rest of the ap
   scales in around it and the controls rise; Back reverses it.
 - Track row, 2 dp seek line with a 2 × 12 dp tick and 48 dp target (same scrubbing contract as before), plain
   transport glyphs (64/80/64 dp targets), utility row: repeat (off/all/one, announced), output switcher, shuffle, queue.
+
+
+# 0.5.0: simple player, black & red, themes, smoothness
+
+## Now Playing
+After a quiet reference player (layout only; no Spotify branding, green or icons). Flat: no glass, gradient, glow or
+rotation. Top bar (Close chevron, centred "playing from" label, Queue), one square cover (8 dp radius, full content
+width, capped at 420 dp), title/artist with heart and overflow (Go to album, Go to artist, Add to playlist; Nana has no
+sleep timer), thin seek bar with a round white thumb that grows while dragging, transport (repeat · previous · white
+play disc with a black glyph · next · shuffle; repeat/shuffle state shown by accent and a dot, and announced), and a
+bottom row (Share · Lyrics · Add to playlist). Lyrics is greyed out with a spoken and visible explanation when a song
+has none. Cover + controls are one centred group: controls are measured first and the cover gets the remaining height,
+so it shrinks first on short screens or with large text. The whole player is capped at 468 dp wide, so on tablets
+cover, text and controls share one left edge. The vinyl, its rotation, the mono font and the source box are gone.
+
+## Palette
+One immutable `NanaPalette` through `LocalPalette` (composition reads) and `LocalPaletteState` (draw-phase reads for
+screen backgrounds). Black #000000 (AMOLED) or Dark gray #121212; raised #121212/#1E1E1E, sheets #1A1A1A/#242424,
+hairlines 8 % white; text #FFFFFF, secondary #A7A7A7, disabled 40 % white. Accent presets: Red #FF3B47 (default),
+Crimson, Coral, Amber, Blue, Violet, plus Custom hue. `legible()` raises lightness until the accent reaches 4.5:1 on
+the lightest surface it sits on; content on the accent is black or white by contrast. The glass tab bar uses a neutral
+smoked-black tint; only the selected icon carries the accent (labels stay white). Material's color scheme follows only
+the background, so an accent change never invalidates Material's static CompositionLocal.
+
+## Smoothness: what changed and why
+1. The 0.4.0 APK people installed was a debug build: `debuggable=true`, no R8, about 67 MB of dex, no Baseline Profile.
+   Debuggable Compose apps run markedly slower. 0.5.0 ships a release-like build (R8 shrinking and optimisation,
+   not debuggable, same signing key) as the primary APK.
+2. Baseline Profile: library profiles plus a hand-written app wildcard (no device to record one); obfuscation is off so
+   the wildcard matches all app classes after R8 (1,503 app rules, 11,078 total in the packaged binary profile).
+3. Live blur: the backdrop was recorded every frame even with glass switched off. It is now recorded only when blur is
+   actually on. Unset glass defaults to off unless the phone declares a media performance class (Android 12+, not
+   low-RAM). Blur radius never animates.
+4. Screens under a fully open Now Playing are no longer drawn (no full-screen overdraw or blur pass behind it).
+5. The vinyl's per-frame rotation is gone; Now Playing does no per-frame work while playing.
+6. Refresh rate: on touch, `RefreshRateBooster` asks for the display's highest mode at the current resolution and
+   releases the preference 2.5 s after the last touch, so idle screens can drop back.
+7. Hidden Performance overlay (Settings > About, tap the version 7 times): JankStats per screen/dock state and the
+   current refresh rate. No JankStats exists while it is off.
+
+None of this is verified on a device yet: no phone or emulator was available where it was built.

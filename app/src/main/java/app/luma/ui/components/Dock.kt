@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import app.luma.R
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.LocalPalette
 import dev.chrisbanes.haze.hazeChild
 import kotlin.math.max
 import kotlin.math.min
@@ -193,6 +194,7 @@ fun GlassDock(
     val shape = remember { DockUnionShape({ holder[0] }, p) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
 
+    val fallback = LocalPalette.current.glassFallback
     val glass = if (live) Modifier.hazeChild(cfg.state!!, shape, GlassStyle) else Modifier
     CompositionLocalProvider(LocalDockProgress provides p) {
         Layout(
@@ -204,7 +206,7 @@ fun GlassDock(
                 .drawBehind {
                     val g = holder[0] ?: return@drawBehind
                     val pv = p()
-                    g.pieces(pv).forEach { piece(it.mirror(size.width, rtl), if (live) null else Nana.GlassFallback) }
+                    g.pieces(pv).forEach { piece(it.mirror(size.width, rtl), if (live) null else fallback) }
                 },
             content = {
                 Box(Modifier.layoutId("capsule")) { TabCapsule(current, onTab, collapsed, { state.expand() }, p) }
@@ -243,7 +245,7 @@ private fun SearchCircle(selected: Boolean, onSearch: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Box(Modifier.fillMaxSize().padding(DockMetrics.LensInset).drawBehind { lens(size) })
-        Icon(Tab.SEARCH.icon, null, tint = if (selected) Nana.Blue else Nana.Text, modifier = Modifier.size(24.dp))
+        Icon(Tab.SEARCH.icon, null, tint = if (selected) Nana.Accent else Nana.Text, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -312,7 +314,9 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
 @Composable
 private fun TabItem(tab: Tab, selected: Boolean, collapsed: Boolean, onClick: () -> Unit, p: () -> Float, isShownWhenCollapsed: Boolean) {
     val label = stringResource(tab.label)
-    val tint = if (selected) Nana.Blue else Nana.Text
+    // Only the selected icon carries the accent; labels stay white so they read over any backdrop.
+    val iconTint = if (selected) Nana.Accent else Nana.Text
+    val tint = Nana.Text
     Box(
         Modifier
             .fillMaxSize()
@@ -321,7 +325,7 @@ private fun TabItem(tab: Tab, selected: Boolean, collapsed: Boolean, onClick: ()
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(tab.icon, null, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { translationY = p() * 8.dp.toPx() })
+            Icon(tab.icon, null, tint = iconTint, modifier = Modifier.size(24.dp).graphicsLayer { translationY = p() * 8.dp.toPx() })
             Text(
                 label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 3.dp).graphicsLayer { alpha = (1f - p() * 1.8f).coerceIn(0f, 1f) },

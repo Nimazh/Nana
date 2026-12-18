@@ -28,6 +28,7 @@ import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
@@ -37,18 +38,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 @Composable
 fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().background(Nana.Bg)) {
-        Box(Modifier.fillMaxWidth().height(460.dp).warmGlow())
+    Box(modifier.fillMaxSize().themedBackground()) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
         ) {
             Spacer(Modifier.height(48.dp))
+            val accent = Nana.Accent
             Canvas(Modifier.size(132.dp).align(Alignment.CenterHorizontally)) {
                 val c = Offset(size.width / 2, size.height / 2)
                 drawCircle(Color.White.copy(alpha = 0.06f), size.minDimension / 2, c)
                 drawCircle(Color.White.copy(alpha = 0.12f), size.minDimension / 2 * 0.72f, c, style = Stroke(1.dp.toPx()))
                 drawCircle(Color.White.copy(alpha = 0.18f), size.minDimension / 2 * 0.46f, c, style = Stroke(1.dp.toPx()))
-                drawCircle(Nana.Blue, size.minDimension * 0.07f, c)
+                drawCircle(accent, size.minDimension * 0.07f, c)
             }
             Spacer(Modifier.height(40.dp))
             Text(stringResource(R.string.onb_title), style = MaterialTheme.typography.headlineMedium, color = Nana.Text, modifier = Modifier.semantics { heading() })
@@ -74,7 +75,7 @@ fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Un
 private fun Step(n: String, text: String) {
     Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(26.dp).background(Nana.Raised, CircleShape), contentAlignment = Alignment.Center) {
-            Text(n, style = MaterialTheme.typography.labelMedium, color = Nana.Blue)
+            Text(n, style = MaterialTheme.typography.labelMedium, color = Nana.Accent)
         }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Nana.Text, modifier = Modifier.padding(start = 12.dp, top = 3.dp))
     }

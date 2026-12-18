@@ -1,0 +1,142 @@
+{
+ "before_0.4.0": {
+  "recordSpin": {
+   "frames": 120,
+   "rotationSteps": 120,
+   "screenBody": 0,
+   "record": 0,
+   "seek": 0,
+   "grooveCacheBuilds": 0
+  },
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "dockScroll": {
+   "rowsOnScrollDown": 6,
+   "dockRecompositionsDown": 1,
+   "screenBodyDown": 0,
+   "rowsOnScrollUp": 4,
+   "dockRecompositionsUp": 1,
+   "screenBodyUp": 0
+  },
+  "dockToggle": {
+   "framesEachWay": 40,
+   "searchHeightBefore": "62.0.dp",
+   "searchHeightCollapsed": "56.0.dp",
+   "collapsed": true,
+   "expandedAgain": true,
+   "rowsOnCollapse": 0,
+   "screenBodyOnCollapse": 0,
+   "dockRecompositionsOnCollapse": 1,
+   "rowsOnExpand": 0,
+   "screenBodyOnExpand": 0,
+   "dockRecompositionsOnExpand": 1
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 29,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 0,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 2177,
+   "jvmMsPerJump": 87,
+   "mainThreadCpuMsPerJump": 85,
+   "rowCompositions": 325
+  }
+ },
+ "after_0.5.0": {
+  "themeSwitch": {
+   "visibleRows": 11,
+   "accent.rows": 11,
+   "accent.body": 0,
+   "accent.dock": 1,
+   "accent.framesWithRecomposition": 1,
+   "accent2.rows": 22,
+   "accent2.body": 0,
+   "accent2.dock": 1,
+   "accent2.framesWithRecomposition": 2,
+   "custom.rows": 22,
+   "custom.body": 0,
+   "custom.dock": 1,
+   "custom.framesWithRecomposition": 2,
+   "background.rows": 22,
+   "background.body": 1,
+   "background.dock": 1,
+   "background.framesWithRecomposition": 2
+  },
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "nowPlayingFrames": {
+   "frames": 120,
+   "screenBody": 0,
+   "seek": 0
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "dockScroll": {
+   "rowsOnScrollDown": 6,
+   "dockRecompositionsDown": 1,
+   "screenBodyDown": 0,
+   "rowsOnScrollUp": 4,
+   "dockRecompositionsUp": 1,
+   "screenBodyUp": 0
+  },
+  "dockToggle": {
+   "framesEachWay": 40,
+   "searchHeightBefore": "62.0.dp",
+   "searchHeightCollapsed": "56.0.dp",
+   "collapsed": true,
+   "expandedAgain": true,
+   "rowsOnCollapse": 0,
+   "screenBodyOnCollapse": 0,
+   "dockRecompositionsOnCollapse": 1,
+   "rowsOnExpand": 0,
+   "screenBodyOnExpand": 0,
+   "dockRecompositionsOnExpand": 1
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 28,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 0,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 2015,
+   "jvmMsPerJump": 80,
+   "mainThreadCpuMsPerJump": 79,
+   "rowCompositions": 325
+  }
+ }
+}

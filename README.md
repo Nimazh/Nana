@@ -126,3 +126,25 @@ Liquid Glass tab bar (tab capsule, separate Search circle, mini-player bottom ac
 flat vinyl Now Playing. Details in DESIGN.md. New harness cases: `f_dockScroll`, `g_recordSpin`, `h_dockToggle`
 (`perf/comparison-0.4.0.json`). New Macrobenchmark journeys: `dockCollapseExpand`, `recordSpin` (need a phone).
 JetBrains Mono is bundled under the OFL (`FONT-LICENSE-JETBRAINS-MONO-OFL.txt`).
+
+
+## 0.5.0
+
+Simple Now Playing, black & red palette with Appearance settings, release-like build, refresh-rate request while
+interacting, hidden Performance overlay. Details in DESIGN.md.
+
+### Measuring on a phone (release-like builds only)
+
+```
+# 1. Baseline: install 0.4.0's sources (git checkout a97e890) and run, then 0.5.0, on the same phone:
+./gradlew :benchmark:connectedBenchmarkAndroidTest
+#    Journeys (glass on and off): coldStartup, warmReturnToPlayback, libraryScrollWhilePlaying (320 synthetic tracks),
+#    dockCollapseExpand, nowPlayingExpandCollapse, scrubSkipAndQueue, rapidSkipsWhileArtworkChanges, switchingTabs.
+#    JSON + Perfetto traces: benchmark/build/outputs/connected_android_test_additional_output/
+# 2. Set the phone to its highest refresh mode; keep battery saver off; same build type for both versions.
+# 3. Record a device Baseline Profile and replace app/src/main/baseline-prof.txt:
+./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.luma.benchmark.BaselineProfileGenerator
+```
+
+Report frameDurationCpuMs P50/P90/P95/P99 and frameOverrunMs per journey, the share of frames over 8.3 ms (120 Hz)
+and 16.7 ms (60 Hz), and timeToInitialDisplayMs. Without a computer, use the Performance overlay instead.

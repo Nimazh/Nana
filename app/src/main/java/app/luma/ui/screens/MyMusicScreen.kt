@@ -28,6 +28,7 @@ import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
 
 
 class LibraryActions(
@@ -75,7 +76,7 @@ fun MyMusicScreen(
     val artists = remember(base) { artistsOf(base) }
     val noLibraryAtAll = !library.hasUserLibrary && library.demoTracks.isEmpty()
 
-    Column(modifier.fillMaxSize().background(Nana.Bg)) {
+    Column(modifier.fillMaxSize().themedBackground()) {
         CenteredTopBar(
             stringResource(R.string.my_music),
             Modifier.statusBarsPadding(),
@@ -158,7 +159,7 @@ private fun SortMenu(sort: SortOrder, onSort: (SortOrder) -> Unit) {
                 DropdownMenuItem(
                     text = { Text(stringResource(label), color = Nana.Text) },
                     onClick = { onSort(o); open = false },
-                    leadingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null, tint = Nana.Blue) else Spacer(Modifier.size(24.dp)) },
+                    leadingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null, tint = Nana.Accent) else Spacer(Modifier.size(24.dp)) },
                     modifier = Modifier.semantics { selected = o == sort },
                 )
             }

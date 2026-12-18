@@ -37,6 +37,7 @@ import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
 import java.util.Calendar
 
 class HomeActions(
@@ -70,16 +71,6 @@ fun greeting(name: String, hour: Int = Calendar.getInstance().get(Calendar.HOUR_
     return if (name.isBlank()) base else stringResource(R.string.greeting_named, base, name.trim())
 }
 
-/** A soft, localized violet light at the top-left. Static, never animated. */
-fun Modifier.warmGlow(): Modifier = drawBehind {
-    drawRect(
-        Brush.radialGradient(
-            listOf(Color(0x4DAD92FF), Color(0x1F86BDFF), Color.Transparent),
-            center = Offset(size.width * 0.12f, 0f),
-            radius = size.width * 0.95f,
-        )
-    )
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -102,8 +93,7 @@ fun HomeScreen(
         stringResource(R.string.chip_all), stringResource(R.string.chip_albums),
         stringResource(R.string.chip_playlists), stringResource(R.string.chip_liked),
     )
-    Box(modifier.fillMaxSize().background(Nana.Bg)) {
-        Box(Modifier.fillMaxWidth().height(420.dp).warmGlow())
+    Box(modifier.fillMaxSize().themedBackground()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
@@ -197,12 +187,12 @@ private fun Monogram(name: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(44.dp).background(Brush.linearGradient(listOf(Nana.Blue, Nana.Violet)), CircleShape),
+            Modifier.size(44.dp).background(Nana.Raised2, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             val initial = name.trim().firstOrNull()?.uppercase()
-            if (initial != null) Text(initial, style = MaterialTheme.typography.titleMedium, color = Nana.Ink)
-            else Icon(Icons.Rounded.Person, stringResource(R.string.cd_profile), tint = Nana.Ink, modifier = Modifier.size(22.dp))
+            if (initial != null) Text(initial, style = MaterialTheme.typography.titleMedium, color = Nana.Text)
+            else Icon(Icons.Rounded.Person, stringResource(R.string.cd_profile), tint = Nana.Text, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -232,13 +222,8 @@ fun featureTitle(kind: FeatureKind) = stringResource(
 
 @Composable
 private fun FeatureCard(f: Feature, a: HomeActions) {
-    // Localized periwinkle-to-violet wash on the card itself; the page behind stays midnight.
-    val (from, to) = when (f.kind) {
-        FeatureKind.RECENT -> Nana.Periwinkle to Nana.Violet
-        FeatureKind.REPEAT -> Color(0xFF9CCBFF) to Color(0xFF9DA8FF)
-        FeatureKind.REDISCOVER -> Color(0xFFC8BCFF) to Color(0xFF9A84F0)
-    }
-    val wash = Brush.linearGradient(listOf(from, to))
+    // Flat raised card; the cover keeps its own colors and red appears only on the play button.
+    val to = Nana.Raised
     val title = featureTitle(f.kind)
     val body = stringResource(
         when (f.kind) {
@@ -252,7 +237,7 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
             .fillMaxWidth()
             .heightIn(min = 180.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(wash)
+            .background(to)
             .clickable(onClickLabel = title, onClick = { a.onOpenFeature(f.kind) }),
     ) {
         if (f.art != null) {
@@ -269,18 +254,18 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Ink, maxLines = 2)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Text, maxLines = 2)
                 Spacer(Modifier.height(4.dp))
-                Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Ink.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton(Icons.Rounded.PlayArrow, stringResource(R.string.cd_play_collection, title),
-                    { a.onPlayTracks(f.tracks, false) }, size = 46.dp, container = Nana.Ink, tint = Nana.Blue, iconSize = 24.dp)
+                    { a.onPlayTracks(f.tracks, false) }, size = 46.dp, container = Nana.Accent, tint = Nana.OnAccent, iconSize = 24.dp)
                 CircleIconButton(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle_collection, title),
-                    { a.onPlayTracks(f.tracks, true) }, size = 40.dp, container = Color.Transparent, tint = Nana.Ink)
+                    { a.onPlayTracks(f.tracks, true) }, size = 40.dp, container = Color.Transparent, tint = Nana.Text)
                 Text(pluralStringResource(R.plurals.songs, f.tracks.size, f.tracks.size),
-                    style = MaterialTheme.typography.labelMedium, color = Nana.Ink.copy(alpha = 0.7f), maxLines = 2,
+                    style = MaterialTheme.typography.labelMedium, color = Nana.Muted, maxLines = 2,
                     modifier = Modifier.weight(1f, fill = false))
             }
         }
@@ -320,7 +305,7 @@ fun NewPlaylistRow(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(50.dp).background(Nana.Raised, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Add, null, tint = Nana.Blue)
+            Icon(Icons.Rounded.Add, null, tint = Nana.Accent)
         }
         Text(stringResource(R.string.new_playlist), style = MaterialTheme.typography.titleSmall, color = Nana.Text, modifier = Modifier.padding(start = 14.dp))
     }

@@ -189,6 +189,10 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     fun setReduceMotion(v: Boolean) = viewModelScope.launch { c.prefs.setReduceMotion(v) }
     fun setGlass(v: Boolean) = viewModelScope.launch { c.prefs.setGlassBlur(v) }
     fun setSort(v: SortOrder) = viewModelScope.launch { c.prefs.setSort(v) }
+    fun setAccent(v: app.luma.ui.theme.AccentPreset, hue: Float? = null) = viewModelScope.launch { c.prefs.setAccent(v, hue) }
+    fun setBackground(v: app.luma.ui.theme.BackgroundStyle) = viewModelScope.launch { c.prefs.setBackground(v) }
+    fun setTintPlayer(v: Boolean) = viewModelScope.launch { c.prefs.setTintPlayer(v) }
+    fun setPerfOverlay(v: Boolean) = viewModelScope.launch { c.prefs.setPerfOverlay(v) }
 
     // ---- navigation ----
     val activeTab: Tab

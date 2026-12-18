@@ -1,0 +1,5 @@
+# Nana app code on the hot paths (startup, library scrolling, tab bar, Now Playing, player connection).
+# Hand-written wildcard rules: no device was available to record a profile with :benchmark's BaselineProfileGenerator.
+# When a device is available, replace this file with the generated baseline-prof.txt (see README).
+HSPLapp/luma/**->**(**)**
+Lapp/luma/**;

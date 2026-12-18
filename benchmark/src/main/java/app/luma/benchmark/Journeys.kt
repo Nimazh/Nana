@@ -14,6 +14,7 @@ fun MacrobenchmarkScope.launch(glass: Boolean) {
     startActivityAndWait { i: Intent ->
         i.putExtra("nana.glass", if (glass) "on" else "off")
         i.putExtra("nana.skipOnboarding", true)
+        i.putExtra("nana.syntheticTracks", 320)
     }
     device.wait(Until.hasObject(By.desc("Home")), WAIT)
 }
@@ -32,7 +33,7 @@ fun MacrobenchmarkScope.openLibrary() {
     device.waitForIdle()
 }
 
-/** Flings the library list down and back up. Load a large local library (300+ tracks) for a meaningful result. */
+/** Flings the 320-track synthetic library down and back up, while playing. */
 fun MacrobenchmarkScope.flingLibrary(times: Int = 3) {
     val list = device.findObject(By.scrollable(true)) ?: return
     list.setGestureMargin(device.displayWidth / 5)
@@ -96,10 +97,23 @@ fun MacrobenchmarkScope.collapseExpandDock(times: Int = 4) {
     }
 }
 
-/** Opens Now Playing and lets the record spin for a few seconds (rotation must not drop frames). */
-fun MacrobenchmarkScope.watchRecord(ms: Long = 3_000) {
+/** Rapid skips from Now Playing while the artwork changes, then back to the library. */
+fun MacrobenchmarkScope.rapidSkips(times: Int = 8) {
     if (!openNowPlaying()) return
-    Thread.sleep(ms)
+    repeat(times) { device.findObject(By.desc("Next"))?.click() }
+    device.waitForIdle()
+    repeat(times / 2) { device.findObject(By.desc("Previous"))?.click() }
+    device.waitForIdle()
     device.pressBack()
     device.waitForIdle()
+}
+
+/** Switches tabs: Home, My Music, Settings, Search circle and back to Home. */
+fun MacrobenchmarkScope.switchTabs(rounds: Int = 3) {
+    repeat(rounds) {
+        listOf("My Music", "Settings", "Search", "Home").forEach { label ->
+            device.findObject(By.desc(label))?.click()
+            device.waitForIdle()
+        }
+    }
 }

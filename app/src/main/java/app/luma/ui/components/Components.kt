@@ -33,6 +33,7 @@ import app.luma.R
 import app.luma.data.Art
 import app.luma.playback.PlayerUiState
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.LocalPalette
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
@@ -47,15 +48,18 @@ import java.util.Locale
 data class GlassConfig(val state: HazeState?, val blur: Boolean)
 val LocalGlass = staticCompositionLocalOf { GlassConfig(null, false) }
 
-/** Live-blur style for the floating glass. Radius is constant: never animated. */
-val GlassStyle = HazeStyle(tint = Nana.GlassTint, blurRadius = 22.dp, noiseFactor = 0.02f)
+/** Live-blur style for the floating glass: neutral smoked black from the palette. Radius is constant, never animated. */
+val GlassStyle: HazeStyle
+    @Composable get() {
+        val tint = LocalPalette.current.glassTint
+        return remember(tint) { HazeStyle(tint = tint, blurRadius = 22.dp, noiseFactor = 0.02f) }
+    }
 
 private val RimOuter = Brush.verticalGradient(
     0f to Color.White.copy(alpha = 0.34f), 0.42f to Color.White.copy(alpha = 0.07f),
     0.6f to Color.Black.copy(alpha = 0.10f), 1f to Color.Black.copy(alpha = 0.48f),
 )
 private val RimInner = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.3f to Color.Transparent)
-private val VioletAmbience = Brush.verticalGradient(0f to Nana.Violet.copy(alpha = 0.10f), 1f to Color.Transparent)
 
 fun liveBlurSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -70,12 +74,8 @@ fun Modifier.glass(shape: Shape): Modifier {
     val state = cfg.state
     val surface = if (cfg.blur && state != null && liveBlurSupported()) Modifier.hazeChild(state, shape, GlassStyle)
         else Modifier.background(Nana.GlassFallback, shape)
-    return this.then(surface).background(VioletAmbience, shape).glassRim(shape).clip(shape)
+    return this.then(surface).glassRim(shape).clip(shape)
 }
-
-/** Lighter glass for the small buttons that sit on the Now Playing wash. */
-fun Modifier.lightGlass(shape: Shape = CircleShape): Modifier =
-    this.background(Color(0x2EF4F7FF), shape).background(Color(0x1FAD92FF), shape).glassRim(shape).clip(shape)
 
 private fun Modifier.glassRim(shape: Shape): Modifier = this
     .border(1.dp, RimOuter, shape)
@@ -142,16 +142,10 @@ fun Artwork(
     }
 }
 
+/** Neutral fallback for missing artwork: a quiet grey with slight per-track variation, never tinted by the accent. */
 fun fallbackBrush(seed: String): Brush {
-    val hue = 210f + ((seed.hashCode() and 0x7fffffff) % 70).toFloat()
-    return Brush.linearGradient(listOf(Color.hsl(hue, 0.30f, 0.30f), Color.hsl(hue + 25f, 0.28f, 0.15f)))
-}
-
-@Composable
-fun ArtFallback(seed: String, iconSize: Dp) {
-    Box(Modifier.fillMaxSize().background(remember(seed) { fallbackBrush(seed) }), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(iconSize))
-    }
+    val l = 0.20f + ((seed.hashCode() and 0x7fffffff) % 6) * 0.012f
+    return Brush.linearGradient(listOf(Color.hsl(0f, 0f, l), Color.hsl(0f, 0f, l - 0.09f)))
 }
 
 // ---------- buttons ----------
@@ -166,14 +160,13 @@ fun CircleIconButton(
     container: Color = Nana.Raised,
     tint: Color = Nana.Text,
     iconSize: Dp = 20.dp,
-    smoked: Boolean = false,
     stateDescription: String? = null,
 ) {
     Box(
         modifier
             .minimumInteractiveComponentSize()
             .size(size)
-            .then(if (smoked) Modifier.lightGlass() else Modifier.background(container, CircleShape).clip(CircleShape))
+            .background(container, CircleShape).clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 this.contentDescription = contentDescription
@@ -210,17 +203,17 @@ fun PillButton(
         modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .background(if (primary) Nana.Blue else Nana.Raised)
+            .background(if (primary) Nana.Accent else Nana.Raised)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = if (primary) Nana.OnBlue else Nana.Text, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = if (primary) Nana.OnAccent else Nana.Text, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = if (primary) Nana.OnBlue else Nana.Text)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (primary) Nana.OnAccent else Nana.Text)
     }
 }
 
@@ -242,7 +235,7 @@ fun ChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
                 Box(
                     Modifier
                         .heightIn(min = 36.dp)
-                        .background(if (sel) Nana.Blue else Nana.Raised, CircleShape)
+                        .background(if (sel) Nana.Accent else Nana.Raised, CircleShape)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -250,7 +243,7 @@ fun ChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
                         label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (sel) Nana.OnBlue else Nana.Text.copy(alpha = 0.86f),
+                        color = if (sel) Nana.OnAccent else Nana.Text.copy(alpha = 0.86f),
                         maxLines = 1,
                     )
                 }
@@ -267,7 +260,7 @@ fun DemoTag(modifier: Modifier = Modifier, dark: Boolean = false) {
     Text(
         stringResource(R.string.demo_tag),
         style = MaterialTheme.typography.labelMedium,
-        color = if (dark) Nana.Ink.copy(alpha = 0.7f) else Nana.Muted,
+        color = Nana.Muted,
         modifier = modifier,
     )
 }
@@ -302,13 +295,13 @@ fun MediaRow(
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (current) {
-                    Icon(Icons.Rounded.GraphicEq, null, tint = Nana.Blue, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.GraphicEq, null, tint = Nana.Accent, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (current) Nana.Blue else Nana.Text,
+                    color = if (current) Nana.Accent else Nana.Text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -424,7 +417,7 @@ fun InfoCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Icon(icon, null, tint = Nana.Blue, modifier = Modifier.size(18.dp))
+                Icon(icon, null, tint = Nana.Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Text(title, style = MaterialTheme.typography.titleSmall, color = Nana.Text)
@@ -444,9 +437,9 @@ fun InfoCard(
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (i == 0) Nana.OnBlue else Nana.Text,
+                            color = if (i == 0) Nana.OnAccent else Nana.Text,
                             modifier = Modifier
-                                .background(if (i == 0) Nana.Blue else Nana.Raised2, CircleShape)
+                                .background(if (i == 0) Nana.Accent else Nana.Raised2, CircleShape)
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         )
                     }

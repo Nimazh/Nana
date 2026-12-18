@@ -9,7 +9,8 @@ import org.junit.runner.RunWith
 /**
  * Generates a Baseline Profile for launch and the key playback journeys. Needs a rooted device or an emulator image
  * without Google Play, or Android 13+ with a userdebug build. Copy the generated
- * baseline-prof.txt into app/src/main/ and rebuild; profileinstaller installs it.
+ * baseline-prof.txt over app/src/main/baseline-prof.txt (today a hand-written wildcard profile) and rebuild;
+ * profileinstaller installs it.
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -22,5 +23,7 @@ class BaselineProfileGenerator {
         openLibrary()
         flingLibrary(times = 2)
         toggleNowPlaying(times = 2)
+        collapseExpandDock(times = 2)
+        switchTabs(rounds = 1)
     }
 }

@@ -76,8 +76,8 @@ fun QueueContent(player: PlayerUiState, trackFor: (String) -> Track?, actions: Q
                     Artwork(t?.art, e.mediaId, Modifier.size(44.dp), RoundedCornerShape(10.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (current) { Icon(Icons.Rounded.GraphicEq, null, tint = Nana.Blue, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)) }
-                            Text(t?.title ?: e.title, style = MaterialTheme.typography.titleSmall, color = if (current) Nana.Blue else Nana.Text,
+                            if (current) { Icon(Icons.Rounded.GraphicEq, null, tint = Nana.Accent, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)) }
+                            Text(t?.title ?: e.title, style = MaterialTheme.typography.titleSmall, color = if (current) Nana.Accent else Nana.Text,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text((if (current) stringResource(R.string.now_playing_label) + " · " else "") + (t?.artist ?: e.artist),
@@ -105,7 +105,7 @@ private fun ModePill(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = if (active) Nana.Blue else Nana.Muted, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = if (active) Nana.Accent else Nana.Muted, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) Nana.Text else Nana.Muted)
         }
@@ -156,7 +156,7 @@ fun TrackActionsContent(track: Track, liked: Boolean, options: TrackActionOption
         ActionRow(Icons.Rounded.QueuePlayNext, stringResource(R.string.action_play_next), a.onPlayNext)
         ActionRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.action_add_queue), a.onAddToQueue)
         ActionRow(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, stringResource(if (liked) R.string.action_unlike else R.string.action_like), a.onLike,
-            tint = if (liked) Nana.Blue else Nana.Muted)
+            tint = if (liked) Nana.Accent else Nana.Muted)
         ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.action_add_playlist), a.onAddToPlaylist)
         if (options.playlistIndex != null) ActionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.action_remove_from_playlist), a.onRemoveFromPlaylist)
         ActionRow(Icons.Rounded.Album, stringResource(R.string.action_go_album), a.onGoAlbum)
@@ -208,10 +208,10 @@ fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (Stri
         text = {
             val label = stringResource(R.string.playlist_name)
             BasicTextField(text, { text = it.take(60) }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text), cursorBrush = SolidColor(Nana.Blue),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text), cursorBrush = SolidColor(Nana.Accent),
                 modifier = Modifier.fillMaxWidth().background(Nana.Raised2, RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label })
         },
-        confirmButton = { TextButton(onClick = { onConfirm(text) }, enabled = text.isNotBlank(), colors = ButtonDefaults.textButtonColors(contentColor = Nana.Blue)) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = { onConfirm(text) }, enabled = text.isNotBlank(), colors = ButtonDefaults.textButtonColors(contentColor = Nana.Accent)) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Muted)) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -221,7 +221,7 @@ fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () ->
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Nana.Raised,
         title = { Text(title, color = Nana.Text) }, text = { Text(body, color = Nana.Muted) },
-        confirmButton = { TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Blue)) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Accent)) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Muted)) { Text(stringResource(R.string.cancel)) } },
     )
 }

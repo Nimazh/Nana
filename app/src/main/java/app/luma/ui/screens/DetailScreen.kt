@@ -28,6 +28,7 @@ import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
 
 
 enum class DetailKind { ALBUM, ARTIST, PLAYLIST, COLLECTION }
@@ -61,7 +62,7 @@ fun DetailScreen(
     val kindLabel = stringResource(
         when (kind) { DetailKind.ALBUM -> R.string.kind_album; DetailKind.ARTIST -> R.string.kind_artist; DetailKind.PLAYLIST -> R.string.kind_playlist; DetailKind.COLLECTION -> R.string.kind_collection }
     )
-    LazyColumn(modifier.fillMaxSize().background(Nana.Bg), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
+    LazyColumn(modifier.fillMaxSize().themedBackground(), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
         item(key = "top") {
             CenteredTopBar(kindLabel, Modifier.statusBarsPadding(), onBack = actions.onBack) {
                 if (kind == DetailKind.PLAYLIST) PlaylistMenu(editing, actions)
@@ -114,7 +115,7 @@ private fun EditRow(t: Track, i: Int, size: Int, a: DetailActions) {
 private fun PlaylistMenu(editing: Boolean, a: DetailActions) {
     var open by remember { mutableStateOf(false) }
     if (editing) {
-        TextButton(onClick = a.onToggleEdit, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Blue)) { Text(stringResource(R.string.done)) }
+        TextButton(onClick = a.onToggleEdit, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Accent)) { Text(stringResource(R.string.done)) }
         return
     }
     Box {

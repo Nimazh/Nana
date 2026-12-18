@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="luma_bg">#0B1020</color>
-    <color name="luma_lime">#86BDFF</color>
+    <color name="luma_bg">#000000</color>
+    <color name="luma_lime">#FF3B47</color>
     <style name="Theme.Luma" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/luma_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

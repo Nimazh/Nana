@@ -28,6 +28,7 @@ import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
 
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,7 +54,7 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
-    Column(modifier.fillMaxSize().background(Nana.Bg)) {
+    Column(modifier.fillMaxSize().themedBackground()) {
         CenteredTopBar(stringResource(R.string.search_title), Modifier.statusBarsPadding())
         Row(
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp)
@@ -67,7 +68,7 @@ fun SearchScreen(
                 BasicTextField(
                     value = query, onValueChange = onQuery, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text),
-                    cursorBrush = SolidColor(Nana.Blue),
+                    cursorBrush = SolidColor(Nana.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },

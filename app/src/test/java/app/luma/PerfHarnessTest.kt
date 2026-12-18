@@ -24,6 +24,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.test.SemanticsMatcher
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -86,7 +87,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val lyrics = LrcParser.parse(ctx.assets.open(t.lyricsAsset!!).bufferedReader().readText())
         val pos = MutableStateFlow(0L)
-        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(LocalRecordSpin provides false) { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } }
         compose.waitForIdle(); PerfTrace.reset()
         val ticks = 40 // 10 s of playback at the 250 ms tick, crossing two lyric lines
         for (i in 1..ticks) { pos.value = 2_000L + i * 250L; compose.waitForIdle() }
@@ -98,8 +99,8 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val pos = MutableStateFlow(7_000L)
         var seeks = 0; var lastSeek = -1L
-        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(LocalRecordSpin provides false) { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
-            NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
+            NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } }
         compose.waitForIdle(); PerfTrace.reset()
         val bar = compose.onNodeWithContentDescription("Playback position")
         val moves = 30
@@ -178,18 +179,54 @@ class PerfHarnessTest {
             "rowsOnScrollUp" to PerfTrace.count("MediaRow"), "dockRecompositionsUp" to PerfTrace.count("Dock"), "screenBodyUp" to PerfTrace.count("MyMusic.body")))
     }
 
-    /** Two seconds of playback frames on Now Playing with the clock driven by hand. */
-    @Test fun g_recordSpin() {
+    /** Two seconds of playback frames on Now Playing: nothing in the screen may change per frame (no rotation any more). */
+    @Test fun g_nowPlayingFrames() {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         compose.mainClock.autoAdvance = false
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), MutableStateFlow(20_000L), false, null, Color(0xFF555577), NowPlayingActions()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), MutableStateFlow(20_000L), false, null, Color.Black, NowPlayingActions()) } }
         compose.mainClock.advanceTimeBy(600)
         PerfTrace.reset()
         val frames = 120
         repeat(frames) { compose.mainClock.advanceTimeByFrame() }
-        record("recordSpin", mapOf("frames" to frames, "rotationSteps" to PerfTrace.count("Record.frame"),
-            "screenBody" to PerfTrace.count("NowPlaying.body"), "record" to PerfTrace.count("Record"), "seek" to PerfTrace.count("Seek"),
-            "grooveCacheBuilds" to PerfTrace.count("Record.grooves")))
+        record("nowPlayingFrames", mapOf("frames" to frames, "screenBody" to PerfTrace.count("NowPlaying.body"), "seek" to PerfTrace.count("Seek")))
+    }
+
+    /**
+     * Theme changes, structured like the app (stable content lambda and callbacks; only the palette changes).
+     * Counts per frame show whether anything recomposes more than once per change.
+     */
+    @Test fun i_themeSwitch() {
+        val lib = bigLibrary(200)
+        val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
+        val player = state(sorted[3], sorted)
+        val actions = LibraryActions()
+        val content: @Composable () -> Unit = {
+            AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}) { pad ->
+                MyMusicScreen(lib, player, MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, actions, pad)
+            }
+        }
+        var choice by mutableStateOf(app.luma.ui.theme.ThemeChoice())
+        compose.mainClock.autoAdvance = false
+        compose.setContent { app.luma.ui.theme.NanaTheme(remember(choice) { app.luma.ui.theme.NanaPalette.from(choice) }, content) }
+        compose.mainClock.advanceTimeBy(2000)
+        val visibleRows = compose.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).fetchSemanticsNodes().size
+        val names = listOf("MediaRow", "MyMusic.body", "Dock")
+        val seq = listOf(
+            "accent" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.BLUE),
+            "accent2" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.AMBER),
+            "custom" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.CUSTOM, 200f),
+            "background" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.CUSTOM, 200f, app.luma.ui.theme.BackgroundStyle.DARK_GRAY),
+        )
+        val out = linkedMapOf<String, Any>("visibleRows" to visibleRows)
+        seq.forEach { (label, c) ->
+            PerfTrace.reset()
+            compose.runOnUiThread { choice = c; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+            val frames = (1..30).map { compose.mainClock.advanceTimeByFrame(); names.map { n -> PerfTrace.count(n) }.also { PerfTrace.reset() } }
+            val totals = names.indices.map { k -> frames.sumOf { it[k] } }
+            val framesWithWork = frames.count { f -> f.any { it > 0 } }
+            out["$label.rows"] = totals[0]; out["$label.body"] = totals[1]; out["$label.dock"] = totals[2]; out["$label.framesWithRecomposition"] = framesWithWork
+        }
+        record("themeSwitch", out)
     }
 
     /** Collapses and expands the dock frame by frame: rows, the screen body and Now Playing must not recompose. */

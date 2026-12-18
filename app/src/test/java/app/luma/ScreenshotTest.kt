@@ -19,6 +19,7 @@ import app.luma.ui.components.*
 import app.luma.ui.screens.*
 import app.luma.ui.theme.Nana
 import app.luma.ui.theme.NanaTheme
+import app.luma.ui.theme.*
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,15 +71,14 @@ class ScreenshotTest {
 
     private var glassOn = false
 
-    private fun shot(name: String, rtl: Boolean = false, content: @Composable () -> Unit) {
+    private fun shot(name: String, rtl: Boolean = false, palette: NanaPalette = NanaPalette.Default, content: @Composable () -> Unit) {
         compose.setContent {
             val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn),
-                LocalRecordSpin provides false,
                 androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
             ) {
-                NanaTheme { content() }
+                NanaTheme(palette) { content() }
             }
         }
         compose.waitForIdle()
@@ -95,8 +95,8 @@ class ScreenshotTest {
     private fun dock(collapsed: Boolean) = androidx.compose.runtime.remember { DockState().also { if (collapsed) it.collapse() } }
 
     @Composable
-    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false, source: String = "All songs") =
-        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, androidx.compose.ui.graphics.Color.Unspecified, NowPlayingActions(), sourceLabel = source)
+    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false, source: String = "All songs", background: androidx.compose.ui.graphics.Color? = null) =
+        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, background ?: LocalPalette.current.bg, NowPlayingActions(), sourceLabel = source)
 
     @Composable
     private fun hazeMod(): Modifier {
@@ -118,7 +118,7 @@ class ScreenshotTest {
 
     @Test fun s02_nowPlaying() {
         val t = d("low-tide-letters")
-        shot("02_now_playing") { NowPlaying(t, lyricsOf(t), 25_000, liked = true) }
+        shot("02_now_playing") { NowPlaying(t, lyricsOf(t), 25_000, liked = true, source = "Liked songs") }
     }
 
     @Test fun s03_myMusic() {
@@ -279,4 +279,46 @@ class ScreenshotTest {
         val lib = userLibrary(); glassOn = false
         shot("27_home_collapsed_glass_off") { Home(lib, MusicAccess.GRANTED, lib.userTracks[1], playing(lib.userTracks[1], lib.userTracks), collapsed = true) }
     }
+
+    // ---- 0.5.0: themes ----
+    private val grayBlue = NanaPalette.from(ThemeChoice(AccentPreset.BLUE, background = BackgroundStyle.DARK_GRAY))
+    private val blackAmber = NanaPalette.from(ThemeChoice(AccentPreset.AMBER))
+    private val grayCustom = NanaPalette.from(ThemeChoice(AccentPreset.CUSTOM, 150f, BackgroundStyle.DARK_GRAY))
+
+    @Test fun t01_homeGrayBlue() { glassOn = true; shot("01g_home_gray_blue", palette = grayBlue) { Home(demoLibrary()) } }
+    @Test fun t02_homeBlackAmber() {
+        val lib = userLibrary(); glassOn = true
+        shot("01a_home_black_amber", palette = blackAmber) { Home(lib, MusicAccess.GRANTED, lib.userTracks[1], playing(lib.userTracks[1], lib.userTracks)) }
+    }
+    @Test fun t03_myMusicGrayBlue() {
+        val lib = userLibrary(); glassOn = true
+        shot("03g_my_music_gray_blue", palette = grayBlue) { MyMusic(lib, playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Composable
+    private fun Appearance(prefs: Prefs) = AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
+        val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        SettingsScreen(prefs, userLibrary(), MusicAccess.GRANTED, "0.5.0", SettingsActions(), pad, listState = state)
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun t04_appearanceBlackRed() = shot("16a_appearance_black_red") { Appearance(Prefs(onboardingDone = true, userName = "Nima")) }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun t05_appearanceGrayBlue() = shot("16g_appearance_gray_blue", palette = grayBlue) {
+        Appearance(Prefs(onboardingDone = true, userName = "Nima", theme = grayBlue.choice, glassBlur = false))
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun t06_appearanceCustom() = shot("16c_appearance_gray_custom", palette = grayCustom) {
+        Appearance(Prefs(onboardingDone = true, userName = "Nima", theme = grayCustom.choice, tintPlayer = true))
+    }
+
+    @Test fun t07_nowPlayingTint() {
+        val t = d("neon-orchard")
+        val tint = artworkTint(NanaPalette.Default.bg, androidx.compose.ui.graphics.Color(t.accent ?: 0xFF4E8A7A))
+        shot("28_now_playing_tint") { NowPlaying(t, null, 48_000, liked = true, source = "Orchard EP", background = tint) }
+    }
+
+    @Test fun t08_nowPlayingGrayBlue() = shot("29_now_playing_gray_blue", palette = grayBlue) { NowPlaying(d("paper-moons"), null, 20_000, liked = true) }
 }

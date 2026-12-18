@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import app.luma.R
 import app.luma.data.Track
 import app.luma.ui.theme.Nana
+import app.luma.ui.theme.themedBackground
+import app.luma.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
 
 enum class Tab(val icon: ImageVector, val label: Int) {
@@ -144,7 +146,7 @@ fun AppChrome(
     val hasMini = miniTrack != null
     val density = LocalDensity.current
     val scroll = remember(dockState, density) { dockState.connection(density) }
-    Box(modifier.fillMaxSize().background(Nana.Bg)) {
+    Box(modifier.fillMaxSize().themedBackground()) {
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Reserve the expanded height in both states: the list never re-lays out when the bar minimizes.
         val reserve = bottomInset + chromeReserve(hasMini)
@@ -153,13 +155,7 @@ fun AppChrome(
         }
         // Scroll edge effect: content fades toward midnight as it passes under the dock, so labels stay legible
         // over bright artwork. A static gradient: drawn once, nothing animates.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(reserve + 12.dp)
-                .background(ScrollEdge),
-        )
+        ScrollEdgeBox(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(reserve + 12.dp))
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -184,4 +180,12 @@ fun AppChrome(
     }
 }
 
-private val ScrollEdge = Brush.verticalGradient(0f to Color.Transparent, 0.45f to Nana.Bg.copy(alpha = 0.55f), 1f to Nana.Bg.copy(alpha = 0.82f))
+/** Its own scope, so a theme change redraws the edge without recomposing the chrome around it. */
+@Composable
+private fun ScrollEdgeBox(modifier: Modifier) = Box(modifier.background(ScrollEdge))
+
+private val ScrollEdge: Brush
+    @Composable get() {
+        val bg = LocalPalette.current.bg
+        return remember(bg) { Brush.verticalGradient(0f to Color.Transparent, 0.45f to bg.copy(alpha = 0.55f), 1f to bg.copy(alpha = 0.82f)) }
+    }

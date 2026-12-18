@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import app.luma.ui.theme.*
+import app.luma.perf.PerformanceOverlay
+import app.luma.perf.PerfStates
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +27,6 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.ui.components.*
 import app.luma.ui.screens.*
-import app.luma.ui.theme.Nana
 import coil.imageLoader
 import coil.request.ImageRequest
 import dev.chrisbanes.haze.HazeState
@@ -103,20 +106,33 @@ private const val COVER_KEY = "now-playing-cover"
 @OptIn(ExperimentalSharedTransitionApi::class)
 private val CoverBounds = BoundsTransform { _, _ -> tween(280, easing = FastOutSlowInEasing) }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     val prefs = vm.prefs.collectAsStateWithLifecycle().value
-    if (prefs == null) { Box(Modifier.fillMaxSize().background(Nana.Bg)); return }
-    if (!prefs.onboardingDone) {
-        OnboardingScreen(onAllow = actions.requestAccess, onImport = actions.importFiles, onDemo = { vm.finishOnboarding() })
-        return
+    // One immutable palette for the whole tree; changing it never touches the player or the navigation state.
+    val palette = remember(prefs?.theme) { NanaPalette.from(prefs?.theme ?: ThemeChoice()) }
+    NanaTheme(palette) {
+        if (prefs == null) { Box(Modifier.fillMaxSize().background(palette.bg)); return@NanaTheme }
+        if (!prefs.onboardingDone) {
+            OnboardingScreen(onAllow = actions.requestAccess, onImport = actions.importFiles, onDemo = { vm.finishOnboarding() })
+            return@NanaTheme
+        }
+        MainUi(vm, prefs, actions)
+        if (prefs.perfOverlay) PerformanceOverlay(vm, onClose = { vm.setPerfOverlay(false) })
     }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
+    val ctx = LocalContext.current
     val lib by vm.library.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
     val reduceMotion = prefs.reduceMotion || systemAnimationsOff()
+    val autoGlass = remember { GlassDefaults.auto(ctx) }
+    val blur = (prefs.glassBlur ?: autoGlass) && liveBlurSupported()
     val hazeState = remember { HazeState() }
     val dockState = rememberDockState()
     val route = vm.stack.lastOrNull()
@@ -124,13 +140,16 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     LaunchedEffect(route) { dockState.expand() }
     val current = vm.currentTrack(lib, player)
     val hasTrack = current != null && player.queue.isNotEmpty()
+    // True once Now Playing has fully covered the app: the screens below stop drawing (no overdraw, no blur pass).
+    val covered = remember { mutableStateOf(false) }
 
     LaunchedEffect(hasTrack) { if (!hasTrack) vm.nowPlayingOpen = false }
     BackHandler(enabled = !vm.nowPlayingOpen && (vm.stack.size > 1 || vm.stack.lastOrNull() != Route.Home)) { vm.back() }
     BackHandler(enabled = vm.nowPlayingOpen) { vm.nowPlayingOpen = false }
+    PerfStates(vm, dockState)
 
-    CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, prefs.glassBlur)) {
-        SharedTransitionLayout(Modifier.fillMaxSize().background(Nana.Bg)) {
+    CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, blur)) {
+        SharedTransitionLayout(Modifier.fillMaxSize().themedBackground()) {
             AppChrome(
                 tab = vm.activeTab,
                 onTab = vm::selectTab,
@@ -140,10 +159,12 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                 onToggle = vm::togglePlay,
                 notice = notice,
                 onDismissNotice = vm::dismissNotice,
-                contentModifier = Modifier.haze(hazeState, GlassStyle),
+                // The backdrop is only recorded for blurring when live blur is actually on.
+                contentModifier = if (blur) Modifier.haze(hazeState, GlassStyle) else Modifier,
                 onSearch = vm::openSearch,
                 dockState = dockState,
                 reduceMotion = reduceMotion,
+                modifier = Modifier.graphicsLayer { alpha = if (covered.value) 0f else 1f },
                 miniPlayer = { m ->
                     AnimatedVisibility(
                         visible = !vm.nowPlayingOpen,
@@ -158,49 +179,49 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                 },
             ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding) }
 
-            // Signature transition: the cover travels from the mini-player circle to the large circle (280 ms),
-            // the midnight surface fades in, then the bar, metadata and controls rise in. Driven by one
-            // AnimatedVisibility, so rapid taps or Back simply reverse it mid-flight; the player is never touched.
+            // The cover grows from the mini-player into the large square (280 ms), then the controls fade in. One
+            // AnimatedVisibility drives it, so rapid taps or Back reverse it mid-flight; the player is never touched.
             AnimatedVisibility(
                 visible = vm.nowPlayingOpen && current != null,
                 enter = if (reduceMotion) fadeIn(tween(120)) else fadeIn(tween(200)),
                 exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut(tween(220, delayMillis = 40)),
             ) {
                 val t = current ?: return@AnimatedVisibility
+                val settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                SideEffect { covered.value = settled }
+                DisposableEffect(Unit) { onDispose { covered.value = false } }
                 val lyrics = rememberLyrics(t, vm::loadLyrics)
                 val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
                     rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
                 )
                 val controls = if (reduceMotion) Modifier else Modifier.animateEnterExit(
-                    enter = fadeIn(tween(160, delayMillis = 150)) + slideInVertically(tween(200, delayMillis = 130)) { it / 8 },
+                    enter = fadeIn(tween(180, delayMillis = 140)),
                     exit = fadeOut(tween(90)),
-                )
-                // The label lands first (280 ms shared bounds), then the white disc fades in around it.
-                val disc = if (reduceMotion) Modifier else Modifier.animateEnterExit(
-                    enter = fadeIn(tween(200, delayMillis = 120)) + scaleIn(tween(260, delayMillis = 100), initialScale = 0.92f),
-                    exit = fadeOut(tween(110)) + scaleOut(tween(160), targetScale = 0.94f),
                 )
                 val all = stringResource(R.string.np_source_all)
                 val likedName = stringResource(R.string.np_source_liked)
                 val queueName = stringResource(R.string.np_source_queue)
                 val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
+                // Optional, static artwork tint: computed once per cover off the main thread, cached, never animated.
+                val palette = LocalPalette.current
+                val background = if (prefs.tintPlayer && t.art != null) {
+                    val cover0 = rememberAccent(t)
+                    remember(cover0, palette.bg) { artworkTint(palette.bg, cover0) }
+                } else palette.bg
                 NowPlayingScreen(
                     track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
-                    accent = Color.Unspecified,
+                    background = background,
                     actions = NowPlayingActions(
                         onBack = { vm.nowPlayingOpen = false }, onLike = { vm.toggleLike(t) }, onToggle = vm::togglePlay,
                         onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
                         onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true }, onRepeat = vm::cycleRepeat,
-                        onSearch = { vm.nowPlayingOpen = false; vm.openSearch() },
                         onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
                         onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
                         onAddToPlaylist = { vm.pickerTrack = t },
                     ),
                     coverModifier = cover,
                     controlsModifier = controls,
-                    discModifier = disc,
                     sourceLabel = source,
-                    reduceMotion = reduceMotion,
                 )
             }
         }
@@ -216,13 +237,26 @@ private fun Screens(
 ) {
     val holder = rememberSaveableStateHolder()
     val route = vm.stack.lastOrNull() ?: Route.Home
-    val libraryActions = LibraryActions(
+    // Remembered so recomposing this screen (e.g. on a theme change) doesn't hand the lists new callbacks.
+    val libraryActions = remember(vm, actions) { LibraryActions(
         onBack = { vm.back() }, onSort = vm::setSort, onPlayList = vm::playList, onShuffle = vm::playShuffled,
         onTrackActions = { vm.actionTarget = ActionTarget(it) }, onTogglePlay = vm::togglePlay,
         onOpenAlbum = { vm.push(Route.AlbumDetail(it.key)) }, onOpenArtist = { vm.push(Route.ArtistDetail(it.name)) },
         onOpenPlaylist = { vm.push(Route.PlaylistDetail(it.id)) }, onCreatePlaylist = { vm.dialog = DialogState.CreatePlaylist() },
         onGrant = actions.requestAccess, onImport = actions.importFiles, onOpenAppSettings = actions.openAppSettings,
-    )
+    ) }
+    val homeActions = remember(vm, actions, libraryActions) {
+        HomeActions(
+            onSearch = vm::openSearch, onLiked = { vm.openLibrary(LibraryChip.LIKED) }, onProfile = { vm.selectTab(Tab.SETTINGS) },
+            onGrant = actions.requestAccess, onImport = actions.importFiles, onOpenAppSettings = actions.openAppSettings,
+            onOpenFeature = { vm.push(Route.CollectionDetail(it)) },
+            onPlayTracks = { ts, sh -> if (sh) vm.playShuffled(ts) else vm.playList(ts, 0) },
+            onOpenAlbum = libraryActions.onOpenAlbum, onOpenPlaylist = libraryActions.onOpenPlaylist,
+            onSeeAllAlbums = { vm.openLibrary(LibraryChip.ALBUMS) }, onCreatePlaylist = libraryActions.onCreatePlaylist,
+            onPlayList = vm::playList, onTrackActions = libraryActions.onTrackActions, onTogglePlay = vm::togglePlay,
+        )
+    }
+
     AnimatedContent(
         targetState = route,
         transitionSpec = { if (reduceMotion) fadeIn(tween(80)) togetherWith fadeOut(tween(80)) else fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
@@ -232,15 +266,7 @@ private fun Screens(
             when (r) {
                 Route.Home -> HomeScreen(
                     lib, player, prefs.userName, access, vm.homeChip, { vm.homeChip = it },
-                    HomeActions(
-                        onSearch = vm::openSearch, onLiked = { vm.openLibrary(LibraryChip.LIKED) }, onProfile = { vm.selectTab(Tab.SETTINGS) },
-                        onGrant = actions.requestAccess, onImport = actions.importFiles, onOpenAppSettings = actions.openAppSettings,
-                        onOpenFeature = { vm.push(Route.CollectionDetail(it)) },
-                        onPlayTracks = { ts, sh -> if (sh) vm.playShuffled(ts) else vm.playList(ts, 0) },
-                        onOpenAlbum = libraryActions.onOpenAlbum, onOpenPlaylist = libraryActions.onOpenPlaylist,
-                        onSeeAllAlbums = { vm.openLibrary(LibraryChip.ALBUMS) }, onCreatePlaylist = libraryActions.onCreatePlaylist,
-                        onPlayList = vm::playList, onTrackActions = libraryActions.onTrackActions, onTogglePlay = vm::togglePlay,
-                    ),
+                    homeActions,
                     padding,
                 )
                 Route.Library -> MyMusicScreen(lib, player, access, vm.libraryChip, { vm.libraryChip = it }, prefs.sort,
@@ -251,6 +277,8 @@ private fun Screens(
                     SettingsActions(
                         onName = vm::setName, onGrant = actions.requestAccess, onRescan = vm::rescan, onOpenAppSettings = actions.openAppSettings,
                         onImport = actions.importFiles, onShowDemo = vm::setShowDemo, onReduceMotion = vm::setReduceMotion, onGlass = vm::setGlass,
+                        onAccent = { a, h -> vm.setAccent(a, h) }, onBackground = vm::setBackground, onTintPlayer = vm::setTintPlayer,
+                        onPerfOverlay = vm::setPerfOverlay,
                     ),
                     padding,
                 )
