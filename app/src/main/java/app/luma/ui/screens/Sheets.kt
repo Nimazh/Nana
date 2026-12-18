@@ -1,0 +1,245 @@
+package app.luma.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.luma.R
+import app.luma.data.*
+import app.luma.playback.PlayerUiState
+import app.luma.ui.components.*
+import app.luma.ui.theme.Luma
+
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import kotlinx.coroutines.flow.StateFlow
+
+class QueueActions(
+    val onSkipTo: (Int) -> Unit = {},
+    val onMove: (Int, Int) -> Unit = { _, _ -> },
+    val onRemove: (Int) -> Unit = {},
+    val onRepeat: () -> Unit = {},
+    val onShuffle: () -> Unit = {},
+)
+
+/** Queue editor. Pure UI over the player's queue, so opening it never touches playback. */
+@Composable
+fun QueueContent(player: PlayerUiState, trackFor: (String) -> Track?, actions: QueueActions, modifier: Modifier = Modifier) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (player.currentIndex - 1).coerceAtLeast(0))
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.queue_title), style = MaterialTheme.typography.titleLarge, color = Luma.Text, modifier = Modifier.weight(1f).semantics { heading() })
+            ModePill(
+                icon = if (player.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                label = stringResource(when (player.repeatMode) { Player.REPEAT_MODE_ALL -> R.string.repeat_all; Player.REPEAT_MODE_ONE -> R.string.repeat_one; else -> R.string.repeat_off }),
+                active = player.repeatMode != Player.REPEAT_MODE_OFF, onClick = actions.onRepeat,
+            )
+            Spacer(Modifier.width(6.dp))
+            ModePill(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), player.shuffle, actions.onShuffle,
+                stateDescription = stringResource(if (player.shuffle) R.string.toggle_on else R.string.toggle_off))
+        }
+        if (player.queue.isEmpty()) {
+            StateMessage(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue_empty), "")
+            return@Column
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+            itemsIndexed(player.queue, key = { i, e -> "$i-${e.mediaId}" }) { i, e ->
+                val t = trackFor(e.mediaId)
+                val current = i == player.currentIndex
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = { actions.onSkipTo(i) }).padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(t?.art, e.mediaId, Modifier.size(44.dp), RoundedCornerShape(10.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (current) { Icon(Icons.Rounded.GraphicEq, null, tint = Luma.Lime, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)) }
+                            Text(t?.title ?: e.title, style = MaterialTheme.typography.titleSmall, color = if (current) Luma.Lime else Luma.Text,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text((if (current) stringResource(R.string.now_playing_label) + " · " else "") + (t?.artist ?: e.artist),
+                            style = MaterialTheme.typography.bodySmall, color = Luma.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { actions.onMove(i, i - 1) }, enabled = i > 0) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.cd_move_up), tint = if (i > 0) Luma.Text.copy(alpha = 0.8f) else Luma.Muted.copy(alpha = 0.25f))
+                    }
+                    IconButton(onClick = { actions.onMove(i, i + 1) }, enabled = i < player.queue.lastIndex) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.cd_move_down), tint = if (i < player.queue.lastIndex) Luma.Text.copy(alpha = 0.8f) else Luma.Muted.copy(alpha = 0.25f))
+                    }
+                    IconButton(onClick = { actions.onRemove(i) }) { Icon(Icons.Rounded.Close, stringResource(R.string.cd_remove_from_queue), tint = Luma.Muted) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModePill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit, stateDescription: String? = null) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).semantics { if (stateDescription != null) this.stateDescription = stateDescription },
+        contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.background(if (active) Luma.Raised2 else Color.Transparent, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = if (active) Luma.Lime else Luma.Muted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) Luma.Text else Luma.Muted)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LumaSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Luma.Sheet,
+        contentColor = Luma.Text,
+        scrimColor = Color.Black.copy(alpha = 0.55f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Luma.Muted.copy(alpha = 0.4f)) },
+        content = content,
+    )
+}
+
+data class TrackActionOptions(val canLyrics: Boolean, val canRemoveImport: Boolean, val playlistIndex: Int? = null)
+
+class TrackSheetActions(
+    val onPlayNext: () -> Unit = {},
+    val onAddToQueue: () -> Unit = {},
+    val onLike: () -> Unit = {},
+    val onAddToPlaylist: () -> Unit = {},
+    val onGoAlbum: () -> Unit = {},
+    val onGoArtist: () -> Unit = {},
+    val onAttachLyrics: () -> Unit = {},
+    val onRemoveImport: () -> Unit = {},
+    val onRemoveFromPlaylist: () -> Unit = {},
+)
+
+@Composable
+fun TrackActionsContent(track: Track, liked: Boolean, options: TrackActionOptions, a: TrackSheetActions) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(track.art, track.id, Modifier.size(56.dp))
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(track.title, style = MaterialTheme.typography.titleMedium, color = Luma.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (track.isDemo) { DemoTag(); Spacer(Modifier.width(6.dp)) }
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Luma.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        HorizontalDivider(color = Luma.Hairline, modifier = Modifier.padding(vertical = 6.dp))
+        ActionRow(Icons.Rounded.QueuePlayNext, stringResource(R.string.action_play_next), a.onPlayNext)
+        ActionRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.action_add_queue), a.onAddToQueue)
+        ActionRow(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, stringResource(if (liked) R.string.action_unlike else R.string.action_like), a.onLike,
+            tint = if (liked) Luma.Lime else Luma.Muted)
+        ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.action_add_playlist), a.onAddToPlaylist)
+        if (options.playlistIndex != null) ActionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.action_remove_from_playlist), a.onRemoveFromPlaylist)
+        ActionRow(Icons.Rounded.Album, stringResource(R.string.action_go_album), a.onGoAlbum)
+        ActionRow(Icons.Rounded.Person, stringResource(R.string.action_go_artist), a.onGoArtist)
+        if (options.canLyrics) ActionRow(Icons.AutoMirrored.Rounded.Notes, stringResource(R.string.action_attach_lyrics), a.onAttachLyrics)
+        if (options.canRemoveImport) ActionRow(Icons.Rounded.DeleteOutline, stringResource(R.string.action_remove_import), a.onRemoveImport)
+    }
+}
+
+@Composable
+private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, tint: Color = Luma.Muted) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = Luma.Text, modifier = Modifier.padding(start = 16.dp))
+    }
+}
+
+@Composable
+fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>) {
+    val pos by position.collectAsStateWithLifecycle()
+    val idx = if (lyrics.synced) LrcParser.currentIndex(lyrics.lines, pos) else -1
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).padding(horizontal = 24.dp)) {
+        Text(stringResource(R.string.lyrics_title), style = MaterialTheme.typography.titleLarge, color = Luma.Text, modifier = Modifier.semantics { heading() })
+        Text(track.title + " · " + track.artist + if (!lyrics.synced) " · " + stringResource(R.string.lyrics_unsynced) else "",
+            style = MaterialTheme.typography.bodySmall, color = Luma.Muted, maxLines = 2)
+        Spacer(Modifier.height(16.dp))
+        val state = rememberLazyListState()
+        LaunchedEffect(idx) { if (idx > 1) state.animateScrollToItem(idx - 1) }
+        LazyColumn(state = state, modifier = Modifier.weight(1f)) {
+            itemsIndexed(lyrics.lines) { i, line ->
+                Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (i == idx) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (!lyrics.synced) Luma.Text.copy(alpha = 0.85f) else if (i == idx) Luma.Text else Luma.Muted.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(vertical = 7.dp))
+            }
+            item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Luma.Raised,
+        title = { Text(title, color = Luma.Text) },
+        text = {
+            val label = stringResource(R.string.playlist_name)
+            BasicTextField(text, { text = it.take(60) }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Luma.Text), cursorBrush = SolidColor(Luma.Lime),
+                modifier = Modifier.fillMaxWidth().background(Luma.Raised2, RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label })
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(text) }, enabled = text.isNotBlank(), colors = ButtonDefaults.textButtonColors(contentColor = Luma.Lime)) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Muted)) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Luma.Raised,
+        title = { Text(title, color = Luma.Text) }, text = { Text(body, color = Luma.Muted) },
+        confirmButton = { TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Lime)) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Muted)) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+fun PlaylistPicker(playlists: List<Playlist>, onPick: (Playlist) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Luma.Raised,
+        title = { Text(stringResource(R.string.add_to_playlist), color = Luma.Text) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                item { NewPlaylistRow(onNew) }
+                items(playlists, key = { it.id }) { p ->
+                    MediaRow(p.name, pluralStringResource(R.plurals.songs, p.tracks.size, p.tracks.size), p.art, "pl" + p.id, onClick = { onPick(p) })
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Muted)) { Text(stringResource(R.string.cancel)) } },
+    )
+}

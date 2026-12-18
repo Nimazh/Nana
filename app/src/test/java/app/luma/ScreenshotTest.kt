@@ -1,0 +1,179 @@
+package app.luma
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.luma.data.*
+import app.luma.playback.PlayerUiState
+import app.luma.playback.QueueEntry
+import app.luma.ui.components.*
+import app.luma.ui.screens.*
+import app.luma.ui.theme.Luma
+import app.luma.ui.theme.LumaTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders the real screen composables with the demo catalogue. Live backdrop blur is not available in
+ * Robolectric, so glass surfaces show their tinted-charcoal fallback here.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w390dp-h844dp-xxhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val demo by lazy { DemoLibrary.tracks(ctx) }
+    private fun d(id: String) = demo.first { it.id == "demo:$id" }
+
+    private fun demoLibrary(showDemo: Boolean = true) = LibraryState(
+        loaded = true, demoTracks = if (showDemo) demo else emptyList(), likedIds = listOf("demo:low-tide-letters"),
+        playlists = listOf(Playlist(1, "Late Night Drive", listOf(d("shab"), d("glasshouse"), d("paper-moons")), 0)),
+    )
+
+    /** Same catalogue presented as music found on the device, to show the populated library state. */
+    private fun userLibrary(): LibraryState {
+        val user = demo.map { it.copy(id = it.id.replace("demo:", "ms:"), source = TrackSource.DEVICE) }
+        return LibraryState(true, user, emptyList(), likedIds = listOf("ms:low-tide-letters"),
+            playlists = listOf(Playlist(1, "Late Night Drive", listOf(user[4], user[6], user[0]), 0)))
+    }
+
+    private fun playing(t: Track, tracks: List<Track>, playing: Boolean = true) = PlayerUiState(
+        connected = true, currentId = t.id, currentIndex = tracks.indexOf(t), isPlaying = playing, playWhenReady = playing,
+        durationMs = t.durationMs, repeatMode = Player.REPEAT_MODE_ALL,
+        queue = tracks.mapIndexed { i, x -> QueueEntry(i, x.id, x.title, x.artist) },
+    )
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        compose.setContent { LumaTheme { content() } }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Composable
+    private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState()) =
+        AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}) { pad ->
+            HomeScreen(lib, player, "Nima", access, 0, {}, HomeActions(), pad, hour = 20)
+        }
+
+    @Composable
+    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false) =
+        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, androidx.compose.ui.graphics.Color(t.accent ?: 0xFF3B3548), NowPlayingActions())
+
+    private fun lyricsOf(t: Track) = t.lyricsAsset?.let { a -> ctx.assets.open(a).bufferedReader().use { LrcParser.parse(it.readText()) } }
+
+    @Composable
+    private fun MyMusic(lib: LibraryState, player: PlayerUiState, access: MusicAccess = MusicAccess.GRANTED, chip: Int = 0, notice: Notice? = null) {
+        val current = player.currentId?.let { lib.byId[it] }
+        AppChrome(Tab.LIBRARY, {}, current, player.isPlaying, {}, {}, notice = notice) { pad ->
+            MyMusicScreen(lib, player, access, chip, {}, SortOrder.TITLE, showBack = true, actions = LibraryActions(), contentPadding = pad)
+        }
+    }
+
+    @Test fun s01_home() = shot("01_home") { Home(demoLibrary()) }
+
+    @Test fun s02_nowPlaying() {
+        val t = d("low-tide-letters")
+        shot("02_now_playing") { NowPlaying(t, lyricsOf(t), 25_000, liked = true) }
+    }
+
+    @Test fun s03_myMusic() {
+        val lib = userLibrary()
+        shot("03_my_music") { MyMusic(lib, playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Test fun s03b_myMusicDemoFirstRun() = shot("03b_my_music_demo") { MyMusic(demoLibrary(), PlayerUiState(), MusicAccess.NOT_ASKED) }
+
+    @Test fun s04_onboarding() = shot("04_onboarding") { OnboardingScreen({}, {}, {}) }
+
+    @Test fun s05_permissionDenied() =
+        shot("05_permission_denied") { MyMusic(demoLibrary(showDemo = false), PlayerUiState(), MusicAccess.DENIED_PERMANENTLY) }
+
+    @Test fun s06_emptyLibrary() = shot("06_empty_library") { MyMusic(demoLibrary(showDemo = false), PlayerUiState(), MusicAccess.GRANTED) }
+
+    @Test fun s07_noResults() = shot("07_search_no_results") {
+        AppChrome(Tab.SEARCH, {}, null, false, {}, {}) { pad -> SearchScreen(demoLibrary(), PlayerUiState(), "Velvet Underground", {}, false, LibraryActions(), pad) }
+    }
+
+    @Test fun s08_missingArtwork() = shot("08_now_playing_missing_art") { NowPlaying(d("long-way-home"), null, 12_000) }
+
+    @Test fun s09_persianPlainLyrics() {
+        val t = d("shab")
+        shot("09_now_playing_persian_plain_lyrics") { NowPlaying(t, lyricsOf(t), 9_000) }
+    }
+
+    @Test fun s10_homeLargeText() {
+        RuntimeEnvironment.setFontScale(1.6f)
+        shot("10_home_large_text") { Home(demoLibrary()) }
+    }
+
+    @Test fun s11_nowPlayingLargeText() {
+        RuntimeEnvironment.setFontScale(1.6f)
+        val t = d("low-tide-letters")
+        shot("11_now_playing_large_text") { NowPlaying(t, lyricsOf(t), 25_000) }
+    }
+
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun s12_myMusicNarrow() {
+        val lib = userLibrary()
+        shot("12_my_music_narrow_320dp") { MyMusic(lib, playing(lib.userTracks[4], lib.userTracks)) }
+    }
+
+    @Config(qualifiers = "w600dp-h960dp-xhdpi")
+    @Test fun s13_homeWide() {
+        val lib = userLibrary()
+        shot("13_home_wide_600dp") { Home(lib, MusicAccess.GRANTED, lib.userTracks[1], playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Test fun s14_queue() {
+        val p = playing(d("low-tide-letters"), demo).copy(shuffle = false)
+        shot("14_queue") {
+            Box(Modifier.fillMaxSize().background(Luma.Bg)) {
+                Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.82f)
+                    .background(Luma.Sheet, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(top = 22.dp)) {
+                    QueueContent(p, { id -> demo.firstOrNull { it.id == id } }, QueueActions())
+                }
+            }
+        }
+    }
+
+    @Test fun s15_playbackError() {
+        val lib = userLibrary()
+        shot("15_playback_error") {
+            MyMusic(lib, playing(lib.userTracks[2], lib.userTracks), notice = Notice("Couldn't play “Broken file”. Skipped to the next track."))
+        }
+    }
+
+    @Test fun s16_settings() = shot("16_settings") {
+        AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
+            SettingsScreen(Prefs(onboardingDone = true, userName = "Nima"), userLibrary(), MusicAccess.GRANTED, "0.1.0", SettingsActions(), pad)
+        }
+    }
+
+    @Test fun s17_albumDetail() {
+        val lib = userLibrary()
+        val album = albumsOf(lib.userTracks).first { it.title == "Orchard EP" }
+        val p = playing(album.tracks[0], lib.userTracks, playing = false)
+        shot("17_album_detail") {
+            AppChrome(Tab.LIBRARY, {}, album.tracks[0], false, {}, {}) { pad ->
+                DetailScreen(DetailKind.ALBUM, album.title, album.artist + " · 2 songs", album.art, album.tracks, p, DetailActions(), pad)
+            }
+        }
+    }
+}
