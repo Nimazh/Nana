@@ -17,9 +17,10 @@ import app.luma.playback.PlayerUiState
 import app.luma.playback.QueueEntry
 import app.luma.ui.components.*
 import app.luma.ui.screens.*
-import app.luma.ui.theme.Luma
-import app.luma.ui.theme.LumaTheme
+import app.luma.ui.theme.Nana
+import app.luma.ui.theme.NanaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
@@ -60,15 +61,29 @@ class ScreenshotTest {
         queue = tracks.mapIndexed { i, x -> QueueEntry(i, x.id, x.title, x.artist) },
     )
 
+    @org.junit.Before fun syncImages() {
+        RuntimeEnvironment.setFontScale(1f)
+        // Decode covers inline so screenshots don't capture half-loaded images.
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(ctx).dispatcher(kotlinx.coroutines.Dispatchers.Unconfined)
+            .allowHardware(false).crossfade(false).build())
+    }
+
+    private var glassOn = false
+
     private fun shot(name: String, content: @Composable () -> Unit) {
-        compose.setContent { LumaTheme { content() } }
+        compose.setContent {
+            val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
+            androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn)) {
+                NanaTheme { content() }
+            }
+        }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     @Composable
     private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState()) =
-        AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}) { pad ->
+        AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}, contentModifier = hazeMod()) { pad ->
             HomeScreen(lib, player, "Nima", access, 0, {}, HomeActions(), pad, hour = 20)
         }
 
@@ -76,17 +91,23 @@ class ScreenshotTest {
     private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false) =
         NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, androidx.compose.ui.graphics.Color(t.accent ?: 0xFF3B3548), NowPlayingActions())
 
+    @Composable
+    private fun hazeMod(): Modifier {
+        val st = LocalGlass.current.state
+        return if (st != null) Modifier.haze(st, GlassStyle) else Modifier
+    }
+
     private fun lyricsOf(t: Track) = t.lyricsAsset?.let { a -> ctx.assets.open(a).bufferedReader().use { LrcParser.parse(it.readText()) } }
 
     @Composable
     private fun MyMusic(lib: LibraryState, player: PlayerUiState, access: MusicAccess = MusicAccess.GRANTED, chip: Int = 0, notice: Notice? = null) {
         val current = player.currentId?.let { lib.byId[it] }
-        AppChrome(Tab.LIBRARY, {}, current, player.isPlaying, {}, {}, notice = notice) { pad ->
+        AppChrome(Tab.LIBRARY, {}, current, player.isPlaying, {}, {}, notice = notice, contentModifier = hazeMod()) { pad ->
             MyMusicScreen(lib, player, access, chip, {}, SortOrder.TITLE, showBack = true, actions = LibraryActions(), contentPadding = pad)
         }
     }
 
-    @Test fun s01_home() = shot("01_home") { Home(demoLibrary()) }
+    @Test fun s01_home() { glassOn = true; shot("01_home") { Home(demoLibrary()) } }
 
     @Test fun s02_nowPlaying() {
         val t = d("low-tide-letters")
@@ -95,7 +116,40 @@ class ScreenshotTest {
 
     @Test fun s03_myMusic() {
         val lib = userLibrary()
+        glassOn = true
         shot("03_my_music") { MyMusic(lib, playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Test fun s18_myMusicGlassOff() {
+        val lib = userLibrary()
+        glassOn = false
+        shot("18_my_music_glass_off") { MyMusic(lib, playing(lib.userTracks[1], lib.userTracks)) }
+    }
+
+    @Test fun s19_nowPlayingBrightCover() = shot("19_now_playing_bright_cover") { NowPlaying(d("paper-moons"), null, 20_000) }
+
+    @Test fun s20_nowPlayingDarkCover() = shot("20_now_playing_dark_cover") { NowPlaying(d("slow-signal"), null, 40_000, liked = true) }
+
+    private fun mixedLibrary(): LibraryState {
+        val titles = listOf(
+            "Midnight Drive · رانندگی نیمه‌شب (Live at Vahdat Hall, 2026 Remaster)",
+            "باران در Shibuya",
+            "A Very Long English Title That Keeps Going Well Past The Edge Of The Row",
+            "شب‌های بی‌پایان",
+        )
+        val user = demo.mapIndexed { i, t -> t.copy(id = "ms:mix$i", source = TrackSource.DEVICE,
+            title = titles.getOrElse(i) { t.title }, artist = if (i % 2 == 0) "Nava Rahimi & Kavi" else "نوا رحیمی") }
+        return LibraryState(true, user, emptyList())
+    }
+
+    @Test fun s21_mixedTitlesMyMusic() {
+        val lib = mixedLibrary(); glassOn = true
+        shot("21_mixed_titles_my_music") { MyMusic(lib, playing(lib.userTracks[0], lib.userTracks)) }
+    }
+
+    @Test fun s22_mixedTitleNowPlaying() {
+        val t = mixedLibrary().userTracks[0]
+        shot("22_mixed_title_now_playing") { NowPlaying(t, null, 30_000) }
     }
 
     @Test fun s03b_myMusicDemoFirstRun() = shot("03b_my_music_demo") { MyMusic(demoLibrary(), PlayerUiState(), MusicAccess.NOT_ASKED) }
@@ -144,9 +198,9 @@ class ScreenshotTest {
     @Test fun s14_queue() {
         val p = playing(d("low-tide-letters"), demo).copy(shuffle = false)
         shot("14_queue") {
-            Box(Modifier.fillMaxSize().background(Luma.Bg)) {
+            Box(Modifier.fillMaxSize().background(Nana.Bg)) {
                 Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.82f)
-                    .background(Luma.Sheet, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(top = 22.dp)) {
+                    .background(Nana.Sheet, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(top = 22.dp)) {
                     QueueContent(p, { id -> demo.firstOrNull { it.id == id } }, QueueActions())
                 }
             }

@@ -27,7 +27,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,31 +53,31 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
-    Column(modifier.fillMaxSize().background(Luma.Bg)) {
+    Column(modifier.fillMaxSize().background(Nana.Bg)) {
         CenteredTopBar(stringResource(R.string.search_title), Modifier.statusBarsPadding())
         Row(
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp)
-                .background(Luma.Raised, CircleShape).padding(start = 16.dp, end = 4.dp),
+                .background(Nana.Raised, CircleShape).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Search, null, tint = Luma.Muted, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Search, null, tint = Nana.Muted, modifier = Modifier.size(20.dp))
             Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                if (query.isEmpty()) Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = Luma.Muted)
+                if (query.isEmpty()) Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyLarge, color = Nana.Muted)
                 val hint = stringResource(R.string.search_hint)
                 BasicTextField(
                     value = query, onValueChange = onQuery, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Luma.Text),
-                    cursorBrush = SolidColor(Luma.Lime),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text),
+                    cursorBrush = SolidColor(Nana.Blue),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
                 )
             }
-            if (query.isNotEmpty()) CircleIconButton(Icons.Rounded.Close, stringResource(R.string.cd_clear), { onQuery("") }, size = 36.dp, container = Color.Transparent, tint = Luma.Muted)
+            if (query.isNotEmpty()) CircleIconButton(Icons.Rounded.Close, stringResource(R.string.cd_clear), { onQuery("") }, size = 36.dp, container = Color.Transparent, tint = Nana.Muted)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
             if (query.isBlank()) {
-                item { Text(stringResource(R.string.search_empty_hint), style = MaterialTheme.typography.bodyMedium, color = Luma.Muted, modifier = Modifier.padding(20.dp)) }
+                item { Text(stringResource(R.string.search_empty_hint), style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, modifier = Modifier.padding(20.dp)) }
                 val artists = artistsOf(library.browseTracks).take(8)
                 if (artists.isNotEmpty()) {
                     item { SectionHeader(stringResource(R.string.section_artists)) }

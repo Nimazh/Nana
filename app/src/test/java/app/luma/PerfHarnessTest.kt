@@ -69,7 +69,7 @@ class PerfHarnessTest {
         val lib = bigLibrary()
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
         var player by mutableStateOf(state(sorted[0], sorted))
-        compose.setContent { app.luma.ui.theme.LumaTheme { MyMusicScreen(lib, player, MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { MyMusicScreen(lib, player, MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
         compose.waitForIdle(); PerfTrace.reset()
         player = state(sorted[1], sorted); compose.waitForIdle()
         val skip = PerfTrace.count("MediaRow")
@@ -86,7 +86,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val lyrics = LrcParser.parse(ctx.assets.open(t.lyricsAsset!!).bufferedReader().readText())
         val pos = MutableStateFlow(0L)
-        compose.setContent { app.luma.ui.theme.LumaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } }
         compose.waitForIdle(); PerfTrace.reset()
         val ticks = 40 // 10 s of playback at the 250 ms tick, crossing two lyric lines
         for (i in 1..ticks) { pos.value = 2_000L + i * 250L; compose.waitForIdle() }
@@ -98,7 +98,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val pos = MutableStateFlow(7_000L)
         var seeks = 0; var lastSeek = -1L
-        compose.setContent { app.luma.ui.theme.LumaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
             NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } }
         compose.waitForIdle(); PerfTrace.reset()
         val bar = compose.onNodeWithContentDescription("Playback position")
@@ -123,18 +123,23 @@ class PerfHarnessTest {
     @Test fun d_libraryScroll() {
         val lib = bigLibrary(400)
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
-        compose.setContent { app.luma.ui.theme.LumaTheme { MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
         compose.waitForIdle()
         val list = compose.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         // warm-up pass
         for (i in 1..5) { list.performScrollToIndex(i * 15); compose.waitForIdle() }
         list.performScrollToIndex(0); compose.waitForIdle()
         PerfTrace.reset()
+        // java.lang.management is not on the Android compile classpath; reach it reflectively on the JVM.
+        val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val cpuNow = { Class.forName("java.lang.management.ThreadMXBean").getMethod("getCurrentThreadCpuTime").invoke(bean) as Long }
+        val cpu0 = cpuNow()
         val start = System.nanoTime()
         val steps = 25
         for (i in 1..steps) { list.performScrollToIndex(i * 15); compose.waitForIdle() }
         val ms = (System.nanoTime() - start) / 1_000_000
-        record("libraryScroll", mapOf("rows" to 400, "jumps" to steps, "jvmMsTotal" to ms, "jvmMsPerJump" to ms / steps,
+        val cpuMs = (cpuNow() - cpu0) / 1_000_000
+        record("libraryScroll", mapOf("rows" to 400, "jumps" to steps, "jvmMsTotal" to ms, "jvmMsPerJump" to ms / steps, "mainThreadCpuMsPerJump" to cpuMs / steps,
             "rowCompositions" to PerfTrace.count("MediaRow")))
     }
 

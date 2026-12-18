@@ -12,21 +12,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.luma.R
 
-object Luma {
-    val Bg = Color(0xFF0C0C12)
-    val Raised = Color(0xFF1B1B24)
-    val Raised2 = Color(0xFF262631)
-    val Sheet = Color(0xFF14141B)
-    val Text = Color(0xFFF5F3F2)
-    val Muted = Color(0xFFA2A0AB)
-    val Lime = Color(0xFFD3E76B)
-    val OnLime = Color(0xFF15170B)
-    val Lilac = Color(0xFFC9B8F2)
-    val Peach = Color(0xFFF1C7AA)
-    val Ink = Color(0xFF16141D)
-    val Hairline = Color(0x14FFFFFF)
-    /** Glass fallback: tinted charcoal with the same silhouette when live blur is off or unsupported. */
-    val Glass = Color(0xF21A1A23)
+/** Nana palette: midnight base, matte ink-blue surfaces, electric-blue actions, violet ambience. */
+object Nana {
+    val Bg = Color(0xFF0B1020)          // midnight
+    val Raised = Color(0xFF141C33)      // ink blue, matte surfaces
+    val Raised2 = Color(0xFF1C2744)     // pressed / secondary buttons
+    val Sheet = Color(0xFF10172B)
+    val Text = Color(0xFFF4F7FF)        // ice white
+    val Muted = Color(0xFFAAB4CC)       // muted blue-zinc
+    val Blue = Color(0xFF86BDFF)        // electric blue: play/pause, seek thumb, active nav, selection
+    val OnBlue = Color(0xFF0A1532)      // dark ink on solid blue
+    val Violet = Color(0xFFAD92FF)      // ambient light, feature artwork treatments, small accents
+    val Periwinkle = Color(0xFFB4C2FF)
+    val Ink = Color(0xFF0E1330)         // text on light feature cards
+    val Hairline = Color(0x14F4F7FF)
+    /** Opaque tinted fallback used when live blur is off or unsupported. */
+    val GlassFallback = Color(0xF2152040)
+    /** Blue-violet tint laid over the live blur. */
+    val GlassTint = Color(0xCC182550)
+    /** Secondary text on glass: lighter than Muted so it stays readable even over a white cover. */
+    val GlassSecondary = Color(0xFFD3DAEC)
 }
 
 val Jakarta = FontFamily(
@@ -39,7 +44,7 @@ val Jakarta = FontFamily(
 private fun style(size: Int, weight: FontWeight, line: Int, spacing: Double = 0.0) =
     TextStyle(fontFamily = Jakarta, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = spacing.sp)
 
-val LumaTypography = Typography(
+val NanaTypography = Typography(
     headlineMedium = style(26, FontWeight.SemiBold, 32, -0.4),
     headlineSmall = style(23, FontWeight.SemiBold, 29, -0.3),
     titleLarge = style(20, FontWeight.SemiBold, 26, -0.2),
@@ -57,20 +62,20 @@ val LumaTypography = Typography(
 val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-fun LumaTheme(content: @Composable () -> Unit) {
+fun NanaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Luma.Lime, onPrimary = Luma.OnLime,
-            secondary = Luma.Lilac, onSecondary = Luma.Ink,
-            background = Luma.Bg, onBackground = Luma.Text,
-            surface = Luma.Bg, onSurface = Luma.Text,
-            surfaceVariant = Luma.Raised, onSurfaceVariant = Luma.Muted,
-            surfaceContainer = Luma.Raised, surfaceContainerHigh = Luma.Raised2,
-            surfaceContainerHighest = Luma.Raised2, surfaceContainerLow = Luma.Sheet,
-            outline = Color(0x33FFFFFF), outlineVariant = Luma.Hairline,
-            error = Color(0xFFFF9B8F),
+            primary = Nana.Blue, onPrimary = Nana.OnBlue,
+            secondary = Nana.Violet, onSecondary = Nana.Ink,
+            background = Nana.Bg, onBackground = Nana.Text,
+            surface = Nana.Bg, onSurface = Nana.Text,
+            surfaceVariant = Nana.Raised, onSurfaceVariant = Nana.Muted,
+            surfaceContainer = Nana.Raised, surfaceContainerHigh = Nana.Raised2,
+            surfaceContainerHighest = Nana.Raised2, surfaceContainerLow = Nana.Sheet,
+            outline = Color(0x33F4F7FF), outlineVariant = Nana.Hairline,
+            error = Color(0xFFFF9BB0),
         ),
-        typography = LumaTypography,
+        typography = NanaTypography,
         content = content,
     )
 }

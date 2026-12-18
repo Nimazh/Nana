@@ -27,7 +27,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
@@ -37,7 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 @Composable
 fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().background(Luma.Bg)) {
+    Box(modifier.fillMaxSize().background(Nana.Bg)) {
         Box(Modifier.fillMaxWidth().height(460.dp).warmGlow())
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
@@ -48,12 +48,12 @@ fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Un
                 drawCircle(Color.White.copy(alpha = 0.06f), size.minDimension / 2, c)
                 drawCircle(Color.White.copy(alpha = 0.12f), size.minDimension / 2 * 0.72f, c, style = Stroke(1.dp.toPx()))
                 drawCircle(Color.White.copy(alpha = 0.18f), size.minDimension / 2 * 0.46f, c, style = Stroke(1.dp.toPx()))
-                drawCircle(Luma.Lime, size.minDimension * 0.07f, c)
+                drawCircle(Nana.Blue, size.minDimension * 0.07f, c)
             }
             Spacer(Modifier.height(40.dp))
-            Text(stringResource(R.string.onb_title), style = MaterialTheme.typography.headlineMedium, color = Luma.Text, modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.onb_title), style = MaterialTheme.typography.headlineMedium, color = Nana.Text, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.onb_body), style = MaterialTheme.typography.bodyLarge, color = Luma.Muted)
+            Text(stringResource(R.string.onb_body), style = MaterialTheme.typography.bodyLarge, color = Nana.Muted)
             Spacer(Modifier.height(24.dp))
             Step("1", stringResource(R.string.onb_step1))
             Step("2", stringResource(R.string.onb_step2))
@@ -62,7 +62,7 @@ fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Un
             Spacer(Modifier.height(10.dp))
             PillButton(stringResource(R.string.onb_import), onImport, Modifier.fillMaxWidth(), icon = Icons.Rounded.FolderOpen, primary = false)
             Spacer(Modifier.height(6.dp))
-            TextButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = Luma.Text)) {
+            TextButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = Nana.Text)) {
                 Text(stringResource(R.string.onb_demo), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(24.dp))
@@ -73,9 +73,9 @@ fun OnboardingScreen(onAllow: () -> Unit, onImport: () -> Unit, onDemo: () -> Un
 @Composable
 private fun Step(n: String, text: String) {
     Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(26.dp).background(Luma.Raised, CircleShape), contentAlignment = Alignment.Center) {
-            Text(n, style = MaterialTheme.typography.labelMedium, color = Luma.Lime)
+        Box(Modifier.size(26.dp).background(Nana.Raised, CircleShape), contentAlignment = Alignment.Center) {
+            Text(n, style = MaterialTheme.typography.labelMedium, color = Nana.Blue)
         }
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Luma.Text, modifier = Modifier.padding(start = 12.dp, top = 3.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Nana.Text, modifier = Modifier.padding(start = 12.dp, top = 3.dp))
     }
 }

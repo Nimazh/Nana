@@ -97,6 +97,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Puts back the last queue and position, prepared but paused. Never autoplays. */
     private suspend fun restore() {
+        var restored = false
         try {
             val saved = container.repository.loadQueue() ?: return
             val tracks = container.repository.findTracks(saved.ids)
@@ -107,35 +108,57 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = saved.repeatMode
             player.playWhenReady = false
             player.prepare()
+            restored = true
         } catch (e: Exception) {
             // A damaged saved queue must never block startup.
         } finally {
             restoring = false
+            // Only a queue that came from the database is already saved; anything else must be written.
+            if (restored) queueDirty = false
         }
+    }
+
+    private var saveJob: Job? = null
+    private var queueDirty = true
+
+    /** Coalesces bursts (rapid skips, scrubbing) into one write 600 ms after the last event. */
+    private fun scheduleSave(queueChanged: Boolean) {
+        if (queueChanged) queueDirty = true
+        if (restoring) return
+        saveJob?.cancel()
+        saveJob = scope.launch { delay(600); save() }
     }
 
     private fun save() {
         if (restoring || !::player.isInitialized) return
-        val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
-        app.luma.perf.PerfTrace.hit("queue.save")
-        repeat(ids.size) { app.luma.perf.PerfTrace.hit("queue.rowsWritten") }
+        saveJob?.cancel()
         val idx = player.currentMediaItemIndex
         val pos = player.currentPosition.coerceAtLeast(0)
         val shuffle = player.shuffleModeEnabled
         val repeat = player.repeatMode
+        val ids = if (queueDirty) List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId } else null
+        queueDirty = false
+        app.luma.perf.PerfTrace.hit("queue.save")
+        ids?.let { repeat(it.size) { app.luma.perf.PerfTrace.hit("queue.rowsWritten") } }
         container.appScope.launch {
-            runCatching { container.repository.saveQueue(ids, idx, pos, shuffle, repeat) }
+            runCatching {
+                if (ids != null) container.repository.saveQueue(ids, idx, pos, shuffle, repeat)
+                else container.repository.savePlaybackState(idx, pos, shuffle, repeat)
+            }
         }
     }
 
     private val listener = object : Player.Listener {
         override fun onEvents(p: Player, events: Player.Events) {
-            if (events.containsAny(
+            val queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
+            when {
+                // Pausing is when users leave: write immediately so the resume position is exact.
+                events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !p.isPlaying -> { if (queueChanged) queueDirty = true; save() }
+                events.containsAny(
                     Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
-                    Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
-                    Player.EVENT_REPEAT_MODE_CHANGED,
-                )
-            ) save()
+                    Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                ) -> scheduleSave(queueChanged)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { countedId = null }

@@ -43,8 +43,11 @@ class PlayerConnection(private val context: Context) {
     private var ticker: Job? = null
     private val pending = ArrayDeque<(MediaController) -> Unit>()
 
+    private var queueCache: List<QueueEntry> = emptyList()
+
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish()
+        // The queue (O(n)) is rebuilt only when the timeline changes, not on every play/pause/seek/skip event.
+        override fun onEvents(player: Player, events: Player.Events) = publish(rebuildQueue = events.contains(Player.EVENT_TIMELINE_CHANGED))
     }
 
     fun connect() {
@@ -56,7 +59,7 @@ class PlayerConnection(private val context: Context) {
             val c = runCatching { f.get() }.getOrNull() ?: return@addListener
             controller = c
             c.addListener(listener)
-            publish()
+            publish(rebuildQueue = true)
             while (pending.isNotEmpty()) pending.removeFirst().invoke(c)
         }, ContextCompat.getMainExecutor(context))
     }
@@ -75,12 +78,16 @@ class PlayerConnection(private val context: Context) {
         if (c != null) block(c) else { pending.addLast(block); connect() }
     }
 
-    private fun publish() {
+    private fun publish(rebuildQueue: Boolean) {
         val c = controller ?: return
-        val queue = List(c.mediaItemCount) { i ->
-            val m = c.getMediaItemAt(i)
-            QueueEntry(i, m.mediaId, m.mediaMetadata.title?.toString().orEmpty(), m.mediaMetadata.artist?.toString().orEmpty())
+        if (rebuildQueue || queueCache.size != c.mediaItemCount) {
+            queueCache = List(c.mediaItemCount) { i ->
+                val m = c.getMediaItemAt(i)
+                QueueEntry(i, m.mediaId, m.mediaMetadata.title?.toString().orEmpty(), m.mediaMetadata.artist?.toString().orEmpty())
+            }
+            app.luma.perf.PerfTrace.hit("queue.rebuild")
         }
+        val queue = queueCache
         _state.value = PlayerUiState(
             connected = true,
             currentId = c.currentMediaItem?.mediaId,

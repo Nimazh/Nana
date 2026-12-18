@@ -20,7 +20,7 @@ import app.luma.data.MusicAccess
 import app.luma.ui.ActivityActions
 import app.luma.ui.LumaRoot
 import app.luma.ui.LumaViewModel
-import app.luma.ui.theme.LumaTheme
+import app.luma.ui.theme.NanaTheme
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
         )
-        setContent { LumaTheme { LumaRoot(vm, actions) } }
+        setContent { NanaTheme { LumaRoot(vm, actions) } }
     }
 
     override fun onStart() {

@@ -25,7 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.luma.R
 import app.luma.data.Track
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 import kotlinx.coroutines.delay
 
 enum class Tab(val icon: ImageVector, val label: Int) {
@@ -54,16 +54,21 @@ fun FloatingNav(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modi
         Tab.entries.forEach { tab ->
             val sel = tab == current
             val label = stringResource(tab.label)
+            // 48 dp hit target; the visible selection is a compact capsule inside it.
             Box(
                 Modifier
-                    .size(48.dp)
+                    .size(56.dp, 48.dp)
                     .clip(CircleShape)
-                    .background(if (sel) Luma.Lime else Color.Transparent)
                     .selectable(selected = sel, role = Role.Tab, onClick = { onSelect(tab) })
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(tab.icon, null, tint = if (sel) Luma.OnLime else Luma.Text.copy(alpha = 0.78f), modifier = Modifier.size(22.dp))
+                Box(
+                    Modifier.size(48.dp, 34.dp).background(if (sel) Nana.Blue else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(tab.icon, null, tint = if (sel) Nana.OnBlue else Nana.Text.copy(alpha = 0.78f), modifier = Modifier.size(21.dp))
+                }
             }
         }
     }
@@ -90,15 +95,15 @@ fun MiniPlayer(
     ) {
         Artwork(track.art, track.id, coverModifier.size(44.dp), CircleShape, iconSize = 18.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(track.title, style = MaterialTheme.typography.titleSmall, color = Luma.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Luma.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         CircleIconButton(
             icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
             onClick = onToggle,
             size = 40.dp,
-            container = Color.White.copy(alpha = 0.10f),
+            container = Color.White.copy(alpha = 0.12f),
             iconSize = 22.dp,
         )
     }
@@ -123,7 +128,7 @@ fun NoticePill(notice: Notice?, onDismiss: () -> Unit, modifier: Modifier = Modi
                 .padding(horizontal = 16.dp, vertical = 14.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
-            Text(last?.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Luma.Text)
+            Text(last?.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Nana.Text)
         }
     }
 }
@@ -149,7 +154,7 @@ fun AppChrome(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val hasMini = miniTrack != null
-    Box(modifier.fillMaxSize().background(Luma.Bg)) {
+    Box(modifier.fillMaxSize().background(Nana.Bg)) {
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(contentModifier.fillMaxSize()) {
             content(PaddingValues(bottom = bottomInset + chromeReserve(hasMini)))

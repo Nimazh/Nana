@@ -57,6 +57,10 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
     suspend fun saveQueue(ids: List<String>, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
         dao.saveQueue(ids.mapIndexed { i, t -> QueueItemEntity(i, t) }, PlaybackStateEntity(0, index, positionMs, shuffle, repeatMode, now()))
 
+    /** Cheap save for skips, seeks and periodic position updates when the queue itself is unchanged. */
+    suspend fun savePlaybackState(index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
+        dao.putPlaybackState(PlaybackStateEntity(0, index, positionMs, shuffle, repeatMode, now()))
+
     suspend fun loadQueue(): SavedQueue? {
         val items = dao.queue()
         val st = dao.playbackState() ?: return null

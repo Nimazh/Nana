@@ -27,7 +27,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 
 
 class LibraryActions(
@@ -74,7 +74,7 @@ fun MyMusicScreen(
     val artists = remember(base) { artistsOf(base) }
     val noLibraryAtAll = !library.hasUserLibrary && library.demoTracks.isEmpty()
 
-    Column(modifier.fillMaxSize().background(Luma.Bg)) {
+    Column(modifier.fillMaxSize().background(Nana.Bg)) {
         CenteredTopBar(
             stringResource(R.string.my_music),
             Modifier.statusBarsPadding(),
@@ -133,8 +133,8 @@ fun MyMusicScreen(
 private fun androidx.compose.foundation.lazy.LazyListScope.songList(songs: List<Track>, player: PlayerUiState, actions: LibraryActions) {
     item(key = "count") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(pluralStringResource(R.plurals.songs, songs.size, songs.size), style = MaterialTheme.typography.labelMedium, color = Luma.Muted, modifier = Modifier.weight(1f))
-            TextButton(onClick = { actions.onShuffle(songs) }, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Text)) {
+            Text(pluralStringResource(R.plurals.songs, songs.size, songs.size), style = MaterialTheme.typography.labelMedium, color = Nana.Muted, modifier = Modifier.weight(1f))
+            TextButton(onClick = { actions.onShuffle(songs) }, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Text)) {
                 Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.shuffle_all), style = MaterialTheme.typography.labelMedium)
@@ -151,13 +151,13 @@ private fun SortMenu(sort: SortOrder, onSort: (SortOrder) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         CircleIconButton(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_sort), { open = true })
-        DropdownMenu(open, { open = false }, Modifier.background(Luma.Raised2)) {
+        DropdownMenu(open, { open = false }, Modifier.background(Nana.Raised2)) {
             listOf(SortOrder.TITLE to R.string.sort_title, SortOrder.ARTIST to R.string.sort_artist,
                 SortOrder.RECENT to R.string.sort_recent, SortOrder.DURATION to R.string.sort_duration).forEach { (o, label) ->
                 DropdownMenuItem(
-                    text = { Text(stringResource(label), color = Luma.Text) },
+                    text = { Text(stringResource(label), color = Nana.Text) },
                     onClick = { onSort(o); open = false },
-                    leadingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null, tint = Luma.Lime) else Spacer(Modifier.size(24.dp)) },
+                    leadingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null, tint = Nana.Blue) else Spacer(Modifier.size(24.dp)) },
                     modifier = Modifier.semantics { selected = o == sort },
                 )
             }

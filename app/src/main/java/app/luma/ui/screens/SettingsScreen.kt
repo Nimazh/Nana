@@ -27,7 +27,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 
 import android.os.Build
 import androidx.compose.foundation.text.BasicTextField
@@ -55,17 +55,17 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     var name by remember(prefs.userName) { mutableStateOf(prefs.userName) }
-    LazyColumn(modifier.fillMaxSize().background(Luma.Bg), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
+    LazyColumn(modifier.fillMaxSize().background(Nana.Bg), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
         item { CenteredTopBar(stringResource(R.string.settings_title), Modifier.statusBarsPadding()) }
         item { Group(stringResource(R.string.settings_you)) {
             Column(Modifier.padding(16.dp)) {
                 val label = stringResource(R.string.settings_name_label)
-                Text(label, style = MaterialTheme.typography.labelMedium, color = Luma.Muted)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = Nana.Muted)
                 Spacer(Modifier.height(8.dp))
                 BasicTextField(
                     value = name, onValueChange = { name = it.take(40); actions.onName(name) }, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Luma.Text), cursorBrush = SolidColor(Luma.Lime),
-                    modifier = Modifier.fillMaxWidth().background(Luma.Raised2, RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text), cursorBrush = SolidColor(Nana.Blue),
+                    modifier = Modifier.fillMaxWidth().background(Nana.Raised2, RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label },
                 )
             }
         } }
@@ -101,11 +101,11 @@ fun SettingsScreen(
         } }
         item { Group(stringResource(R.string.settings_about)) {
             Column(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.settings_version, version), style = MaterialTheme.typography.titleSmall, color = Luma.Text)
+                Text(stringResource(R.string.settings_version, version), style = MaterialTheme.typography.titleSmall, color = Nana.Text)
                 Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.settings_privacy), style = MaterialTheme.typography.bodySmall, color = Luma.Muted)
+                Text(stringResource(R.string.settings_privacy), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
                 Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.settings_credits), style = MaterialTheme.typography.bodySmall, color = Luma.Muted)
+                Text(stringResource(R.string.settings_credits), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
             }
         } }
     }
@@ -114,20 +114,20 @@ fun SettingsScreen(
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.labelMedium, color = Luma.Muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() })
-        Column(Modifier.fillMaxWidth().background(Luma.Raised, RoundedCornerShape(20.dp)), content = content)
+        Text(title, style = MaterialTheme.typography.labelMedium, color = Nana.Muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() })
+        Column(Modifier.fillMaxWidth().background(Nana.Raised, RoundedCornerShape(20.dp)), content = content)
     }
 }
 
 @Composable
-private fun Divider() = HorizontalDivider(color = Luma.Hairline, modifier = Modifier.padding(start = 16.dp))
+private fun Divider() = HorizontalDivider(color = Nana.Hairline, modifier = Modifier.padding(start = 16.dp))
 
 @Composable
 private fun SettingRow(title: String, body: String, trailing: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = Luma.Text)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = Luma.Muted)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Nana.Text)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
         }
         trailing()
     }
@@ -136,8 +136,8 @@ private fun SettingRow(title: String, body: String, trailing: @Composable () -> 
 @Composable
 private fun SmallAction(text: String, onClick: () -> Unit, primary: Boolean = false) {
     Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = if (primary) Luma.OnLime else Luma.Text,
-            modifier = Modifier.background(if (primary) Luma.Lime else Luma.Raised2, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = if (primary) Nana.OnBlue else Nana.Text,
+            modifier = Modifier.background(if (primary) Nana.Blue else Nana.Raised2, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 
@@ -148,13 +148,13 @@ private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = Luma.Text)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = Luma.Muted)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Nana.Text)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
         }
         Switch(
             checked = checked, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedThumbColor = Luma.OnLime, checkedTrackColor = Luma.Lime,
-                uncheckedThumbColor = Luma.Muted, uncheckedTrackColor = Luma.Raised2, uncheckedBorderColor = Luma.Hairline),
+            colors = SwitchDefaults.colors(checkedThumbColor = Nana.OnBlue, checkedTrackColor = Nana.Blue,
+                uncheckedThumbColor = Nana.Muted, uncheckedTrackColor = Nana.Raised2, uncheckedBorderColor = Nana.Hairline),
         )
     }
 }

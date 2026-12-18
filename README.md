@@ -1,6 +1,7 @@
-# Luma (working title)
+# Nana (formerly Luma)
 
-A native Android music player: Kotlin, Jetpack Compose (Material 3 foundations, custom styling), Media3 ExoPlayer +
+A native Android music player (renamed from Luma in 0.2.0; application id `app.luma`, database `luma.db` and
+preferences `luma_prefs` are unchanged so a build signed with the original key can update 0.1.0 in place): Kotlin, Jetpack Compose (Material 3 foundations, custom styling), Media3 ExoPlayer +
 MediaSessionService, Room and DataStore. Offline only: no accounts, streaming, ads, analytics or backend.
 
 ## Build and run
@@ -72,3 +73,36 @@ app/src/main/java/app/luma/
   ui/                     ViewModel, root (shared-element cover transition), theme, components, screens
 app/src/test/java/app/luma/  unit, Room, playback-service, smoke and screenshot tests
 ```
+
+
+## 0.2.0: Nana
+
+- **Rebrand:** launcher label, in-app copy, settings, onboarding and the media notification now say Nana. The record
+  icon uses the new palette. Unchanged: application id, Room schema (identity hash `a1400f5d…`), DataStore name and
+  the signing certificate of the original upgrade-compatible APK. The private debug key is not in this repository.
+  Fresh clones use the standard Android debug key. For an in-place update from Luma 0.1.0, use the
+  original signed APK build of Nana 0.2.0 or supply the original keystore locally at `signing/debug.keystore`.
+- **Palette:** midnight `#0B1020`, ink blue `#141C33`, electric blue `#86BDFF` (play/pause, seek thumb, active nav,
+  selection), soft violet `#AD92FF` (ambient light, feature artwork), ice white `#F4F7FF` and blue-zinc `#AAB4CC`.
+- **Glass:** used on the floating navigation and the mini-player. It combines Haze backdrop blur (fixed 22 dp
+  radius, Android 12+) under an 80 % blue-violet tint, a faint violet ambience, a bright upper rim, a dark lower
+  edge and an inner rim highlight. The fallback (glass off, or Android below 12) is an opaque tinted surface with
+  identical geometry. Secondary text on glass uses a lighter tone so it stays at least 4.5:1 even over a white
+  cover. Now Playing's back and favourite buttons use a lighter, non-blurred glass.
+- **Signature transition:** the cover travels from the mini-player circle to the large circle in 280 ms, then the
+  bar, metadata and controls rise in. It is interruptible and reversible, and the player is never touched.
+  With reduced motion it becomes a 120 ms crossfade with no shared element.
+- **Performance fixes:**
+  - Position-driven UI is scoped: lyrics recompose only on line changes, and the seek thumb is draw-only.
+  - A seek is committed once, on release, and held until the player confirms it, so the thumb no longer snaps back.
+  - The queue is rebuilt only on timeline changes.
+  - Queue persistence is debounced and writes only the state row when the queue is unchanged.
+  - Cover tints are cached per cover.
+  - Covers load through Coil off the main thread at the slot size.
+  - The Now Playing backdrop uses a 24 px upscaled cover instead of a full-screen live blur.
+
+### Perf harness
+
+`./gradlew testDebugUnitTest --tests app.luma.PerfHarnessTest --tests app.luma.PlaybackPerfTest -Dperf.label=NAME`
+writes `app/build/perf/NAME*.json`. The baseline and comparison are in `perf/`. These numbers come from Robolectric
+on the JVM. They compare the structure of the two builds; they are not device frame timings.

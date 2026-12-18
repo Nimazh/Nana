@@ -36,7 +36,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 import java.util.Calendar
 
 class HomeActions(
@@ -70,11 +70,11 @@ fun greeting(name: String, hour: Int = Calendar.getInstance().get(Calendar.HOUR_
     return if (name.isBlank()) base else stringResource(R.string.greeting_named, base, name.trim())
 }
 
-/** A soft, localized warm light at the top-left, like the reference. Static. */
+/** A soft, localized violet light at the top-left. Static, never animated. */
 fun Modifier.warmGlow(): Modifier = drawBehind {
     drawRect(
         Brush.radialGradient(
-            listOf(Color(0x5CB0577A), Color(0x266B4AA8), Color.Transparent),
+            listOf(Color(0x4DAD92FF), Color(0x1F86BDFF), Color.Transparent),
             center = Offset(size.width * 0.12f, 0f),
             radius = size.width * 0.95f,
         )
@@ -102,7 +102,7 @@ fun HomeScreen(
         stringResource(R.string.chip_all), stringResource(R.string.chip_albums),
         stringResource(R.string.chip_playlists), stringResource(R.string.chip_liked),
     )
-    Box(modifier.fillMaxSize().background(Luma.Bg)) {
+    Box(modifier.fillMaxSize().background(Nana.Bg)) {
         Box(Modifier.fillMaxWidth().height(420.dp).warmGlow())
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -123,7 +123,7 @@ fun HomeScreen(
                 Text(
                     greeting(userName, hour),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Luma.Text,
+                    color = Nana.Text,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp).semantics { heading() },
                 )
             }
@@ -197,12 +197,12 @@ private fun Monogram(name: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(44.dp).background(Brush.linearGradient(listOf(Luma.Peach, Color(0xFFB79BE8))), CircleShape),
+            Modifier.size(44.dp).background(Brush.linearGradient(listOf(Nana.Blue, Nana.Violet)), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             val initial = name.trim().firstOrNull()?.uppercase()
-            if (initial != null) Text(initial, style = MaterialTheme.typography.titleMedium, color = Luma.Ink)
-            else Icon(Icons.Rounded.Person, stringResource(R.string.cd_profile), tint = Luma.Ink, modifier = Modifier.size(22.dp))
+            if (initial != null) Text(initial, style = MaterialTheme.typography.titleMedium, color = Nana.Ink)
+            else Icon(Icons.Rounded.Person, stringResource(R.string.cd_profile), tint = Nana.Ink, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -232,7 +232,13 @@ fun featureTitle(kind: FeatureKind) = stringResource(
 
 @Composable
 private fun FeatureCard(f: Feature, a: HomeActions) {
-    val color = when (f.kind) { FeatureKind.RECENT -> Luma.Lilac; FeatureKind.REPEAT -> Luma.Lime; FeatureKind.REDISCOVER -> Luma.Peach }
+    // Localized periwinkle-to-violet wash on the card itself; the page behind stays midnight.
+    val (from, to) = when (f.kind) {
+        FeatureKind.RECENT -> Nana.Periwinkle to Nana.Violet
+        FeatureKind.REPEAT -> Color(0xFF9CCBFF) to Color(0xFF9DA8FF)
+        FeatureKind.REDISCOVER -> Color(0xFFC8BCFF) to Color(0xFF9A84F0)
+    }
+    val wash = Brush.linearGradient(listOf(from, to))
     val title = featureTitle(f.kind)
     val body = stringResource(
         when (f.kind) {
@@ -246,14 +252,16 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
             .fillMaxWidth()
             .heightIn(min = 180.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(color)
+            .background(wash)
             .clickable(onClickLabel = title, onClick = { a.onOpenFeature(f.kind) }),
     ) {
         if (f.art != null) {
             Box(Modifier.matchParentSize()) {
                 Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.46f)) {
                     Artwork(f.art, f.kind.name, Modifier.fillMaxSize(), RectangleShape)
-                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to color, 0.32f to color.copy(alpha = 0f))))
+                    // Violet treatment where the artwork meets the wash; the art itself stays sharp.
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to to, 0.34f to to.copy(alpha = 0f))))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Nana.Violet.copy(alpha = 0.28f))))
                 }
             }
         }
@@ -263,18 +271,18 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
         ) {
             Column {
                 if (f.demo) { DemoTag(dark = true); Spacer(Modifier.height(8.dp)) }
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Luma.Ink, maxLines = 2)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Ink, maxLines = 2)
                 Spacer(Modifier.height(4.dp))
-                Text(body, style = MaterialTheme.typography.bodySmall, color = Luma.Ink.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Ink.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton(Icons.Rounded.PlayArrow, stringResource(R.string.cd_play_collection, title),
-                    { a.onPlayTracks(f.tracks, false) }, size = 46.dp, container = Luma.Ink, tint = Luma.Text, iconSize = 24.dp)
+                    { a.onPlayTracks(f.tracks, false) }, size = 46.dp, container = Nana.Ink, tint = Nana.Blue, iconSize = 24.dp)
                 CircleIconButton(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle_collection, title),
-                    { a.onPlayTracks(f.tracks, true) }, size = 40.dp, container = Color.Transparent, tint = Luma.Ink)
+                    { a.onPlayTracks(f.tracks, true) }, size = 40.dp, container = Color.Transparent, tint = Nana.Ink)
                 Text(pluralStringResource(R.plurals.songs, f.tracks.size, f.tracks.size),
-                    style = MaterialTheme.typography.labelMedium, color = Luma.Ink.copy(alpha = 0.7f), maxLines = 2,
+                    style = MaterialTheme.typography.labelMedium, color = Nana.Ink.copy(alpha = 0.7f), maxLines = 2,
                     modifier = Modifier.weight(1f, fill = false))
             }
         }
@@ -313,10 +321,10 @@ fun NewPlaylistRow(onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 6.dp).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(50.dp).background(Luma.Raised, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Add, null, tint = Luma.Lime)
+        Box(Modifier.size(50.dp).background(Nana.Raised, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Add, null, tint = Nana.Blue)
         }
-        Text(stringResource(R.string.new_playlist), style = MaterialTheme.typography.titleSmall, color = Luma.Text, modifier = Modifier.padding(start = 14.dp))
+        Text(stringResource(R.string.new_playlist), style = MaterialTheme.typography.titleSmall, color = Nana.Text, modifier = Modifier.padding(start = 14.dp))
     }
 }
 

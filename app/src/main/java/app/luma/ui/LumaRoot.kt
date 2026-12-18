@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -22,7 +23,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.ui.components.*
 import app.luma.ui.screens.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 import coil.imageLoader
 import coil.request.ImageRequest
 import dev.chrisbanes.haze.HazeState
@@ -43,22 +44,31 @@ fun systemAnimationsOff(): Boolean {
     return remember { runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
 }
 
+/** Cover tints keyed by cover, so reopening Now Playing or animating never recomputes a palette. */
+object AccentCache {
+    private val cache = android.util.LruCache<String, Int>(96)
+    fun key(art: Art): String = when (art) { is Art.Res -> "res:" + art.id; is Art.Audio -> art.uri }
+    fun get(art: Art): Color? = cache.get(key(art))?.let { Color(it) }
+    fun put(art: Art, c: Color) { cache.put(key(art), c.toArgb()) }
+}
+
 /** Dominant colour of the cover for the Now Playing wash. Demo tracks carry a precomputed accent. */
 @Composable
 fun rememberAccent(track: Track?): Color {
     val ctx = LocalContext.current
-    val fallback = Color(0xFF3B3548)
+    val fallback = Color(0xFF3B3F6E)
     val preset = track?.accent?.let { Color(it) }
-    var color by remember(track?.id) { mutableStateOf(preset ?: fallback) }
+    val art = track?.art
+    var color by remember(track?.id) { mutableStateOf(preset ?: art?.let { AccentCache.get(it) } ?: fallback) }
     LaunchedEffect(track?.id) {
-        if (track == null || preset != null) return@LaunchedEffect
-        val art = track.art ?: return@LaunchedEffect
+        if (track == null || preset != null || art == null || AccentCache.get(art) != null) return@LaunchedEffect
+        // Small decode on Coil's background dispatchers, palette on Default: nothing heavy on the main thread.
         val result = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(artModel(art)).size(96).allowHardware(false).build())
-        val bmp = (result.drawable as? BitmapDrawable)?.bitmap
-        if (app.luma.perf.PerfTrace.enabled) println("ACCENT-DEBUG result=" + result::class.simpleName + " drawable=" + result.drawable)
-        if (bmp == null) return@LaunchedEffect
-        color = withContext(Dispatchers.Default) { Color(Palette.from(bmp).generate().getDominantColor(fallback.toArgb())) }
+        val bmp = (result.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val c = withContext(Dispatchers.Default) { Color(Palette.from(bmp).generate().getDominantColor(fallback.toArgb())) }
         app.luma.perf.PerfTrace.hit("accent.compute")
+        AccentCache.put(art, c)
+        color = c
     }
     return color
 }
@@ -71,11 +81,16 @@ fun rememberLyrics(track: Track?, load: suspend (Track) -> Lyrics?): Lyrics? {
     return lyrics
 }
 
+private const val COVER_KEY = "now-playing-cover"
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+private val CoverBounds = BoundsTransform { _, _ -> tween(280, easing = FastOutSlowInEasing) }
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     val prefs = vm.prefs.collectAsStateWithLifecycle().value
-    if (prefs == null) { Box(Modifier.fillMaxSize().background(Luma.Bg)); return }
+    if (prefs == null) { Box(Modifier.fillMaxSize().background(Nana.Bg)); return }
     if (!prefs.onboardingDone) {
         OnboardingScreen(onAllow = actions.requestAccess, onImport = actions.importFiles, onDemo = { vm.finishOnboarding() })
         return
@@ -94,7 +109,7 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     BackHandler(enabled = vm.nowPlayingOpen) { vm.nowPlayingOpen = false }
 
     CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, prefs.glassBlur)) {
-        SharedTransitionLayout(Modifier.fillMaxSize().background(Luma.Bg)) {
+        SharedTransitionLayout(Modifier.fillMaxSize().background(Nana.Bg)) {
             AppChrome(
                 tab = vm.activeTab,
                 onTab = vm::selectTab,
@@ -106,21 +121,36 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                 onDismissNotice = vm::dismissNotice,
                 contentModifier = Modifier.haze(hazeState, GlassStyle),
                 miniPlayer = { m ->
-                    AnimatedVisibility(visible = !vm.nowPlayingOpen, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
-                        val cover = if (reduceMotion) Modifier else Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedVisibility)
+                    AnimatedVisibility(
+                        visible = !vm.nowPlayingOpen,
+                        enter = fadeIn(tween(if (reduceMotion) 100 else 180, delayMillis = if (reduceMotion) 0 else 90)),
+                        exit = fadeOut(tween(if (reduceMotion) 100 else 120)),
+                    ) {
+                        val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
+                            rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
+                        )
                         if (current != null) MiniPlayer(current, player.isPlaying, { vm.nowPlayingOpen = true }, vm::togglePlay, m, cover)
                     }
                 },
             ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding) }
 
+            // Signature transition: the cover travels from the mini-player circle to the large circle (280 ms),
+            // the midnight surface fades in, then the bar, metadata and controls rise in. Driven by one
+            // AnimatedVisibility, so rapid taps or Back simply reverse it mid-flight; the player is never touched.
             AnimatedVisibility(
                 visible = vm.nowPlayingOpen && current != null,
-                enter = if (reduceMotion) fadeIn(tween(150)) else fadeIn(tween(220)) + slideInVertically(tween(320)) { it / 10 },
-                exit = if (reduceMotion) fadeOut(tween(120)) else fadeOut(tween(200)) + slideOutVertically(tween(260)) { it / 10 },
+                enter = if (reduceMotion) fadeIn(tween(120)) else fadeIn(tween(200)),
+                exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut(tween(220, delayMillis = 40)),
             ) {
                 val t = current ?: return@AnimatedVisibility
                 val lyrics = rememberLyrics(t, vm::loadLyrics)
-                val cover = if (reduceMotion) Modifier else Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedVisibility)
+                val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
+                    rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
+                )
+                val controls = if (reduceMotion) Modifier else Modifier.animateEnterExit(
+                    enter = fadeIn(tween(160, delayMillis = 130)) + slideInVertically(tween(200, delayMillis = 110)) { it / 6 },
+                    exit = fadeOut(tween(90)),
+                )
                 NowPlayingScreen(
                     track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
                     accent = rememberAccent(t),
@@ -130,6 +160,7 @@ fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
                         onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true },
                     ),
                     coverModifier = cover,
+                    controlsModifier = controls,
                 )
             }
         }

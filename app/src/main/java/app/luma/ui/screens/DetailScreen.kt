@@ -27,7 +27,7 @@ import app.luma.R
 import app.luma.data.*
 import app.luma.playback.PlayerUiState
 import app.luma.ui.components.*
-import app.luma.ui.theme.Luma
+import app.luma.ui.theme.Nana
 
 
 enum class DetailKind { ALBUM, ARTIST, PLAYLIST, COLLECTION }
@@ -61,7 +61,7 @@ fun DetailScreen(
     val kindLabel = stringResource(
         when (kind) { DetailKind.ALBUM -> R.string.kind_album; DetailKind.ARTIST -> R.string.kind_artist; DetailKind.PLAYLIST -> R.string.kind_playlist; DetailKind.COLLECTION -> R.string.kind_collection }
     )
-    LazyColumn(modifier.fillMaxSize().background(Luma.Bg), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
+    LazyColumn(modifier.fillMaxSize().background(Nana.Bg), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
         item(key = "top") {
             CenteredTopBar(kindLabel, Modifier.statusBarsPadding(), onBack = actions.onBack) {
                 if (kind == DetailKind.PLAYLIST) PlaylistMenu(editing, actions)
@@ -72,10 +72,10 @@ fun DetailScreen(
                 Spacer(Modifier.height(8.dp))
                 Artwork(art, title, Modifier.size(196.dp), if (kind == DetailKind.ARTIST) CircleShape else RoundedCornerShape(24.dp), iconSize = 48.dp)
                 Spacer(Modifier.height(18.dp))
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = Luma.Text, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = Nana.Text, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(4.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Luma.Muted, textAlign = TextAlign.Center, maxLines = 2)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, textAlign = TextAlign.Center, maxLines = 2)
                 if (tracks.firstOrNull()?.isDemo == true) { Spacer(Modifier.height(8.dp)); DemoTag() }
                 Spacer(Modifier.height(18.dp))
                 if (tracks.isNotEmpty()) {
@@ -102,11 +102,11 @@ fun DetailScreen(
 private fun EditRow(t: Track, i: Int, size: Int, a: DetailActions) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Artwork(t.art, t.id, Modifier.size(44.dp))
-        Text(t.title, style = MaterialTheme.typography.titleSmall, color = Luma.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(t.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-        IconButton(onClick = { a.onMove(i, i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.cd_move_up), tint = if (i > 0) Luma.Text else Luma.Muted.copy(alpha = 0.3f)) }
-        IconButton(onClick = { a.onMove(i, i + 1) }, enabled = i < size - 1) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.cd_move_down), tint = if (i < size - 1) Luma.Text else Luma.Muted.copy(alpha = 0.3f)) }
-        IconButton(onClick = { a.onRemoveAt(i) }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_remove_from_playlist), tint = Luma.Muted) }
+        IconButton(onClick = { a.onMove(i, i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.cd_move_up), tint = if (i > 0) Nana.Text else Nana.Muted.copy(alpha = 0.3f)) }
+        IconButton(onClick = { a.onMove(i, i + 1) }, enabled = i < size - 1) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.cd_move_down), tint = if (i < size - 1) Nana.Text else Nana.Muted.copy(alpha = 0.3f)) }
+        IconButton(onClick = { a.onRemoveAt(i) }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_remove_from_playlist), tint = Nana.Muted) }
     }
 }
 
@@ -114,17 +114,17 @@ private fun EditRow(t: Track, i: Int, size: Int, a: DetailActions) {
 private fun PlaylistMenu(editing: Boolean, a: DetailActions) {
     var open by remember { mutableStateOf(false) }
     if (editing) {
-        TextButton(onClick = a.onToggleEdit, colors = ButtonDefaults.textButtonColors(contentColor = Luma.Lime)) { Text(stringResource(R.string.done)) }
+        TextButton(onClick = a.onToggleEdit, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Blue)) { Text(stringResource(R.string.done)) }
         return
     }
     Box {
         CircleIconButton(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_more), { open = true })
-        DropdownMenu(open, { open = false }, Modifier.background(Luma.Raised2)) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.edit), color = Luma.Text) }, leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Luma.Muted) },
+        DropdownMenu(open, { open = false }, Modifier.background(Nana.Raised2)) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.edit), color = Nana.Text) }, leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Nana.Muted) },
                 onClick = { open = false; a.onToggleEdit() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.rename), color = Luma.Text) }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null, tint = Luma.Muted) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.rename), color = Nana.Text) }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null, tint = Nana.Muted) },
                 onClick = { open = false; a.onRename() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = Luma.Text) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Luma.Muted) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = Nana.Text) }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Nana.Muted) },
                 onClick = { open = false; a.onDelete() })
         }
     }

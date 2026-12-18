@@ -14,8 +14,22 @@ android {
         applicationId = "app.luma"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        // Use the original key for local upgrade testing when it has been supplied privately.
+        // Public clones use the Android Gradle plugin's default debug key.
+        val localUpgradeKey = rootProject.file("signing/debug.keystore")
+        if (localUpgradeKey.isFile) {
+            getByName("debug") {
+                storeFile = localUpgradeKey
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {

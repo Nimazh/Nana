@@ -5,7 +5,7 @@ import app.luma.R
 
 /**
  * Sample music bundled with the app so every screen can be tried before granting access.
- * Audio was synthesized for Luma; artwork was generated for Luma. Ids start with "demo:" and the
+ * Audio was synthesized for Luma; artwork was generated for Nana. Ids start with "demo:" and the
  * items are never mixed into the user's own library.
  */
 object DemoLibrary {
