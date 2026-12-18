@@ -120,3 +120,59 @@ the background, so an accent change never invalidates Material's static Composit
    current refresh rate. No JankStats exists while it is off.
 
 None of this is verified on a device yet: no phone or emulator was available where it was built.
+
+
+# 0.6.0: complete Settings, Tracks tab, artwork gradient
+
+## SamsungMusicPort as a checklist only
+SamsungMusicPort's Update.md and README were read as a list of what a complete local player offers. Nothing was copied,
+decompiled or adapted (no smali, resources, icons, strings or layouts; AyraMusic was not used). Everything below is
+written from scratch with Android and Media3 APIs.
+
+| Update.md item | Nana 0.6.0 |
+|---|---|
+| Player speed | Playback > Speed and pitch (Media3 PlaybackParameters, 0.5–2×, reset) |
+| Crossfade | Not offered: two coordinated players can't be made glitch-free yet. Fade on play/pause and Fade when skipping instead. Gapless is Media3's default |
+| Skip fade track | Playback > Fade when skipping (ForwardingPlayer volume ramps, for every controller) |
+| Smart volume | Playback > Volume normalization (ReplayGain track/album; attenuates only, never clips; untagged files unchanged) |
+| Equalizer | Sound > built-in Equalizer (device bands) with presets and bass boost, bound to the audio session; Open system equalizer |
+| A2DP / Bluetooth fixes | Playback > Pause when headphones disconnect (Media3 becoming-noisy), Resume when Bluetooth reconnects (AudioDeviceCallback, no permission) |
+| Lock-screen controls, notification UI | Lock screen and notification: artwork from files, extra buttons (Like, Shuffle, Repeat) as Media3 session commands |
+| SD card / OTG detection | Library > Storage (MediaStore volumes, per-volume switch) |
+| Hiding music | Library > Folders (per-folder switch) and Ignore songs shorter than |
+| Lyric sync with same-named .lrc | Lyrics > Lyrics folder (auto-load), Sync offset, Text size |
+| Material You colour | Appearance > Material You colors (Android 12+) |
+| True dark mode; OEM force dark disabled | Black (AMOLED) background; android:forceDarkAllowed=false |
+| Settings detail screens under the status bar | Every detail screen pads for the status bar |
+| Crash logger and debug logger | Diagnostics > Crash log (on), Debug log (off), Share log |
+| FLAC embedded date | Year comes from MediaStore and is a Tracks sort |
+
+Left out, as the brief says: Spotify/Melon, Kakao/Samsung accounts, update servers and Check update, Galaxy Wearable and
+Buds, DLNA/AllShare, launcher name. Also left out: widgets, tag editing, ringtone setting, "UHQ" upscaling, screen-off
+music (Samsung features, not settings). Nana stays offline: no INTERNET permission.
+
+## Settings
+Main list: You, then Listening (Playback, Sound and equalizer, Lyrics), Library (Library, Backup and data), Look
+(Appearance, Lock screen and notification), App (Diagnostics, About). Each row has a one-line summary of the current
+values. Detail screens are `SettingsDetail(page)`; all controls write DataStore (`luma_prefs`) and apply live: the
+playback service collects the preferences and applies speed, pitch, skip silence, audio focus, noisy handling, fades,
+ReplayGain, equalizer and notification buttons without recreating the player.
+
+Audio focus "Pause" uses Media3's speech content type, the supported way to make ExoPlayer pause instead of duck for short
+interruptions. Resume on Bluetooth only acts after a pause caused by a disconnect, within 30 minutes, while the service is
+alive.
+
+## Tracks
+`sortTracksBy` (pure, off the main thread via produceState + Dispatchers.Default): 11 sorts, each ascending/descending,
+persisted. Titles: leading "The" ignored, Latin via java.text.Collator (English, case/accent-insensitive), Persian letters
+mapped to Persian alphabet order first (collator tailorings for Arabic script differ by Android version), Arabic letter
+variants, diacritics and ZWNJ folded. Rows reuse MediaRow; row callbacks go through one handler, so player events only
+recompose the rows whose state changed. Fast scroller reads scroll position in layout/draw.
+
+## Now Playing backdrop
+Palette from a ≈96 px decode, cached by artwork. `NowPlayingGradient.legibleTone` caps saturation and darkens each tone
+until white and #A7A7A7 both reach 4.5:1; the vertical gradient runs from that tone to the background at 65 %, plus a
+faint corner glow. Colours are Animatables read only in `drawBehind`: a 400 ms cross-fade redraws without recomposing.
+
+## Schema
+Room v2 adds `dateModified, year, trackNumber, folder, volume` to `tracks` (MIGRATION_1_2, ALTER TABLE with defaults).

@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.luma.R
 import app.luma.data.MusicAccess
 import app.luma.ui.ActivityActions
 import app.luma.ui.LumaRoot
@@ -32,6 +33,10 @@ class MainActivity : ComponentActivity() {
         if (uris.isNotEmpty()) vm.importFiles(uris)
     }
     private val lyricsLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::attachLyrics) }
+    private val lyricsFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setLyricsFolder) }
+    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(vm::exportBackup) }
+    private val importBackupLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
+    private val systemEqLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -52,6 +57,12 @@ class MainActivity : ComponentActivity() {
             openAppSettings = {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
+            pickLyricsFolder = { lyricsFolderLauncher.launch(null) },
+            exportBackup = { exportLauncher.launch("nana-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) + ".json") },
+            importBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+            shareLog = { shareLog() },
+            openUrl = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+            openSystemEq = { session -> runCatching { systemEqLauncher.launch(app.luma.playback.AudioEffects.panelIntent(session, packageName)) } },
         )
         setContent { LumaRoot(vm, actions) }
     }
@@ -77,6 +88,17 @@ class MainActivity : ComponentActivity() {
                         "ms-album:bench" + (k / 12), d.durationMs, "device", System.currentTimeMillis() - k * 60_000L, null)
                 })
             }
+        }
+    }
+
+    /** The user chose to share: one text file with crash reports and the debug log, through the share sheet. */
+    private fun shareLog() {
+        lifecycleScope.launch {
+            val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.luma.diag.NanaLog.bundle(this@MainActivity) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "Nana log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { startActivity(Intent.createChooser(send, getString(R.string.share_log))) }
         }
     }
 

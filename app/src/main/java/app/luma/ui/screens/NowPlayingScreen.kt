@@ -74,6 +74,7 @@ class NowPlayingActions(
     val onGoAlbum: () -> Unit = {},
     val onGoArtist: () -> Unit = {},
     val onAddToPlaylist: () -> Unit = {},
+    val onSleepTimer: () -> Unit = {},
 )
 
 private val CoverShape = RoundedCornerShape(8.dp)
@@ -89,8 +90,8 @@ fun NowPlayingScreen(
     position: StateFlow<Long>,
     liked: Boolean,
     lyrics: Lyrics?,
-    /** Static background; the palette background, or a very subtle artwork tint when that option is on. */
-    background: Color,
+    /** Artwork gradient, plain black or plain theme; drawn (and cross-faded) in the draw phase only. */
+    backdrop: app.luma.ui.NowPlayingBackdrop,
     actions: NowPlayingActions,
     modifier: Modifier = Modifier,
     /** Shared-element target: the cover (the mini-player cover grows into it). */
@@ -103,7 +104,7 @@ fun NowPlayingScreen(
     val ctx = LocalContext.current
     // On wide screens the whole player is capped to the cover's width plus margins, so cover, text and controls share
     // one left content edge.
-    Box(modifier.fillMaxSize().background(background), contentAlignment = Alignment.TopCenter) { Column(
+    Box(modifier.fillMaxSize().drawBehind { backdrop.draw(this) }, contentAlignment = Alignment.TopCenter) { Column(
         Modifier
             .widthIn(max = 468.dp)
             .fillMaxSize()
@@ -191,6 +192,7 @@ private fun TrackRow(track: Track, liked: Boolean, a: NowPlayingActions) {
                 DropdownMenuItem({ Text(stringResource(R.string.menu_go_album)) }, { menu = false; a.onGoAlbum() })
                 DropdownMenuItem({ Text(stringResource(R.string.menu_go_artist)) }, { menu = false; a.onGoArtist() })
                 DropdownMenuItem({ Text(stringResource(R.string.menu_add_playlist)) }, { menu = false; a.onAddToPlaylist() })
+                DropdownMenuItem({ Text(stringResource(R.string.sleep_timer)) }, { menu = false; a.onSleepTimer() })
             }
         }
     }

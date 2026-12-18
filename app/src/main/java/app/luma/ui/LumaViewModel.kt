@@ -21,18 +21,26 @@ sealed interface Route {
     data object Library : Route
     data object Search : Route
     data object Settings : Route
+    data object Tracks : Route
+    data class SettingsSection(val section: app.luma.ui.screens.SettingsPage) : Route
     data class AlbumDetail(val key: String) : Route
     data class ArtistDetail(val name: String) : Route
     data class PlaylistDetail(val id: Long) : Route
     data class CollectionDetail(val kind: FeatureKind) : Route
 }
 
-fun Tab.route(): Route = when (this) { Tab.HOME -> Route.Home; Tab.LIBRARY -> Route.Library; Tab.SEARCH -> Route.Search; Tab.SETTINGS -> Route.Settings }
+fun Tab.route(): Route = when (this) {
+    Tab.HOME -> Route.Home; Tab.TRACKS -> Route.Tracks; Tab.LIBRARY -> Route.Library; Tab.SEARCH -> Route.Search; Tab.SETTINGS -> Route.Settings
+}
+
+/** Library rescan progress for Settings > Library. */
+data class ScanState(val running: Boolean, val done: Int, val total: Int, val found: Int? = null)
 
 data class ActionTarget(val track: Track, val playlistId: Long? = null, val playlistIndex: Int? = null)
 
 sealed interface DialogState {
-    data class CreatePlaylist(val addTrack: Track? = null) : DialogState
+    data class CreatePlaylist(val addTrack: Track? = null, val addTracks: List<Track> = emptyList()) : DialogState
+    data class Confirm(val title: String, val body: String, val action: String, val onConfirm: () -> Unit) : DialogState
     data class RenamePlaylist(val id: Long, val name: String) : DialogState
     data class DeletePlaylist(val id: Long, val name: String) : DialogState
 }
@@ -49,13 +57,28 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
 
     val library: StateFlow<LibraryState> = combine(
         repo.userTracks, repo.likes, repo.playlists, repo.stats,
-        c.prefs.flow.map { it.showDemo }.distinctUntilChanged(),
-    ) { user, likes, pl, stats, showDemo ->
+        c.prefs.flow.map { it.showDemo to it.library }.distinctUntilChanged(),
+    ) { user, likes, pl, stats, (showDemo, lp) ->
+        val filter = lp.filter
+        val visible = user.filter { it.passes(filter) }
+        val device = user.filter { it.source == TrackSource.DEVICE }
         val demo = if (showDemo) repo.demoTracks else emptyList()
-        val byId = (user + demo).associateBy { it.id }
+        val byId = (visible + demo).associateBy { it.id }
         val playlists = pl.first.map { p -> Playlist(p.id, p.name, pl.second[p.id].orEmpty().mapNotNull { byId[it.trackId] }, p.updatedAt) }
-        LibraryState(true, user, demo, likes.filter { byId.containsKey(it) }, playlists, stats)
+        LibraryState(
+            true, visible, demo, likes.filter { byId.containsKey(it) }, playlists, stats, lp.separators,
+            folders = device.groupingBy { it.folder }.eachCount(), volumes = device.groupingBy { it.volume }.eachCount(),
+            hiddenCount = user.size - visible.size,
+        )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState())
+
+    val sleepTimer: app.luma.playback.SleepTimer get() = c.sleepTimer
+    val effectsCaps: StateFlow<app.luma.playback.EffectsCaps?> get() = c.effects.caps
+    val audioSessionId: StateFlow<Int> get() = c.effects.sessionId
+    private val _scan = MutableStateFlow<ScanState?>(null)
+    val scan: StateFlow<ScanState?> = _scan
+    fun volumeLabel(v: String): String = c.scanner.volumeLabel(v)
+    fun mountedVolumes(): List<String> = c.scanner.volumes()
 
     val player: StateFlow<PlayerUiState> = c.player.state
     val position: StateFlow<Long> = c.player.position
@@ -72,6 +95,9 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     var lyricsOpen by mutableStateOf(false)
     var actionTarget by mutableStateOf<ActionTarget?>(null)
     var pickerTrack by mutableStateOf<Track?>(null)
+    /** Multi-select "Add to playlist" from the Tracks tab. */
+    var pickerTracks by mutableStateOf<List<Track>>(emptyList())
+    var sleepOpen by mutableStateOf(false)
     var dialog by mutableStateOf<DialogState?>(null)
     var searchQuery by mutableStateOf("")
     var searchAutoFocus by mutableStateOf(false)
@@ -100,10 +126,19 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
         if (a == MusicAccess.GRANTED && !scannedThisSession) rescan()
     }
 
-    fun rescan() {
+    fun rescan(manual: Boolean = false) {
         scannedThisSession = true
+        if (_scan.value?.running == true) return
         viewModelScope.launch {
-            runCatching { repo.replaceDeviceTracks(c.scanner.scan()) }
+            if (manual) _scan.value = ScanState(true, 0, 0)
+            val found = runCatching {
+                val list = c.scanner.scan { done, total -> if (manual) _scan.value = ScanState(true, done, total) }
+                repo.replaceDeviceTracks(list)
+                list.size
+            }.getOrNull()
+            app.luma.diag.NanaLog.d("scan", "scan finished: ${found ?: "failed"} songs")
+            c.lyrics.invalidate()
+            _scan.value = if (manual) ScanState(false, found ?: 0, found ?: 0, found) else null
         }
     }
 
@@ -127,7 +162,7 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun loadLyrics(track: Track): Lyrics? = c.lyrics.load(track)
+    suspend fun loadLyrics(track: Track): Lyrics? = c.lyrics.load(track, prefs.value?.lyrics?.folderUri)
 
     fun trackFor(id: String): Track? = library.value.byId[id] ?: repo.demoTrack(id)
 
@@ -160,9 +195,9 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- playlists ----
-    fun createPlaylist(name: String, add: Track?) = viewModelScope.launch {
-        val id = repo.createPlaylist(name, listOfNotNull(add?.id))
-        if (add != null) notify(str(R.string.added_to_playlist, name.trim()))
+    fun createPlaylist(name: String, add: Track?, addMany: List<Track> = emptyList()) = viewModelScope.launch {
+        val id = repo.createPlaylist(name, listOfNotNull(add?.id) + addMany.map { it.id })
+        if (add != null || addMany.isNotEmpty()) notify(str(R.string.added_to_playlist, name.trim()))
         else push(Route.PlaylistDetail(id))
     }
     fun renamePlaylist(id: Long, name: String) = viewModelScope.launch { repo.renamePlaylist(id, name) }
@@ -191,13 +226,60 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     fun setSort(v: SortOrder) = viewModelScope.launch { c.prefs.setSort(v) }
     fun setAccent(v: app.luma.ui.theme.AccentPreset, hue: Float? = null) = viewModelScope.launch { c.prefs.setAccent(v, hue) }
     fun setBackground(v: app.luma.ui.theme.BackgroundStyle) = viewModelScope.launch { c.prefs.setBackground(v) }
-    fun setTintPlayer(v: Boolean) = viewModelScope.launch { c.prefs.setTintPlayer(v) }
+    fun setMaterialYou(v: Boolean) = viewModelScope.launch { c.prefs.setMaterialYou(v) }
+    fun setPlayerBackground(v: PlayerBackground) = viewModelScope.launch { c.prefs.setPlayerBackground(v) }
+    fun updatePlayback(f: (PlaybackPrefs) -> PlaybackPrefs) = viewModelScope.launch { c.prefs.setPlayback(f(c.prefs.current().playback)) }
+    fun updateEq(f: (EqPrefs) -> EqPrefs) = viewModelScope.launch { c.prefs.setEq(f(c.prefs.current().eq)) }
+    fun updateLibrary(f: (LibraryPrefs) -> LibraryPrefs) = viewModelScope.launch { c.prefs.setLibrary(f(c.prefs.current().library)) }
+    fun updateLyrics(f: (LyricsPrefs) -> LyricsPrefs) = viewModelScope.launch { c.prefs.setLyrics(f(c.prefs.current().lyrics)); c.lyrics.invalidate() }
+    fun setNotificationActions(v: Set<NotificationAction>) = viewModelScope.launch { c.prefs.setNotificationActions(v) }
+    fun setCrashLog(v: Boolean) = viewModelScope.launch { c.prefs.setCrashLog(v) }
+    fun setDebugLog(v: Boolean) = viewModelScope.launch { c.prefs.setDebugLog(v) }
+    fun setTracksSort(s: TrackSort, asc: Boolean) = viewModelScope.launch { c.prefs.setTracksSort(s, asc) }
+
+    fun setLyricsFolder(uri: Uri) = viewModelScope.launch {
+        runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        c.prefs.setLyrics(c.prefs.current().lyrics.copy(folderUri = uri.toString()))
+        c.lyrics.invalidate()
+        notify(str(R.string.lyrics_folder_set))
+    }
+
+    // ---- backup and data ----
+    fun exportBackup(uri: Uri) = viewModelScope.launch {
+        val r = runCatching { app.luma.data.Backup(getApplication(), repo, c.prefs).export(uri) }
+        notify(r.fold({ str(R.string.backup_exported, it.playlists, it.likes) }, { str(R.string.backup_failed) }))
+    }
+    fun importBackup(uri: Uri) = viewModelScope.launch {
+        val r = runCatching { app.luma.data.Backup(getApplication(), repo, c.prefs).import(uri) }
+        notify(r.fold({ str(R.string.backup_imported, it.playlists, it.likes, it.missing) }, { str(R.string.backup_failed) }))
+    }
+    fun clearPlayHistory() = viewModelScope.launch { repo.clearPlayHistory(); notify(str(R.string.history_cleared)) }
+    fun clearArtworkCache() = viewModelScope.launch {
+        val loader = coil.Coil.imageLoader(getApplication())
+        loader.memoryCache?.clear()
+        kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { loader.diskCache?.clear() } }
+        AccentCache.clear(); app.luma.ui.GradientCache.clear()
+        notify(str(R.string.artwork_cache_cleared))
+    }
+    fun clearLogs() = viewModelScope.launch(Dispatchers.IO) { app.luma.diag.NanaLog.clear(); kotlinx.coroutines.withContext(Dispatchers.Main) { notify(str(R.string.logs_cleared)) } }
+
+    // ---- multi-select (Tracks) ----
+    fun playNextAll(ts: List<Track>) { ts.asReversed().forEach { c.player.playNext(it) }; notify(str(R.string.queued_next_many, ts.size)) }
+    fun addToQueueAll(ts: List<Track>) { ts.forEach { c.player.addToQueue(it) }; notify(str(R.string.queued_many, ts.size)) }
+    fun likeAll(ts: List<Track>) = viewModelScope.launch {
+        val liked = library.value.likedSet
+        ts.filter { it.id !in liked }.forEach { repo.toggleLike(it.id) }
+        notify(str(R.string.liked_many, ts.size))
+    }
+    fun addAllToPlaylist(p: Playlist, ts: List<Track>) = viewModelScope.launch {
+        ts.forEach { repo.addToPlaylist(p.id, it.id) }; notify(str(R.string.added_to_playlist, p.name))
+    }
     fun setPerfOverlay(v: Boolean) = viewModelScope.launch { c.prefs.setPerfOverlay(v) }
 
     // ---- navigation ----
     val activeTab: Tab
-        get() = when (stack.lastOrNull { it == Route.Home || it == Route.Library || it == Route.Search || it == Route.Settings }) {
-            Route.Library -> Tab.LIBRARY; Route.Search -> Tab.SEARCH; Route.Settings -> Tab.SETTINGS; else -> Tab.HOME
+        get() = when (stack.lastOrNull { it == Route.Home || it == Route.Tracks || it == Route.Library || it == Route.Search || it == Route.Settings }) {
+            Route.Tracks -> Tab.TRACKS; Route.Library -> Tab.LIBRARY; Route.Search -> Tab.SEARCH; Route.Settings -> Tab.SETTINGS; else -> Tab.HOME
         }
 
     fun selectTab(t: Tab) {

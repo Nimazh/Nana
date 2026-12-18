@@ -31,7 +31,11 @@ class AppSmokeTest {
         compose.onNodeWithText("From the demo library").assertExists()
         compose.onNodeWithContentDescription("My Music").performClick()
         compose.waitUntilAtLeastOneExists(hasText("You're browsing the demo library"), 10_000)
-        compose.onAllNodesWithText("Low Tide Letters").onFirst().assertExists()
+        compose.onAllNodesWithText("Tidelines").onFirst().assertExists()
+        // Every song lives in the Tracks tab, sorted off the main thread.
+        compose.onNodeWithContentDescription("Tracks").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Low Tide Letters"), 10_000)
+        compose.onNodeWithText("Play all").assertExists()
         scenario.close()
     }
 }

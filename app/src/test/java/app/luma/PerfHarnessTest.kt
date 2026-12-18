@@ -24,6 +24,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.luma.data.TrackSort
 import androidx.compose.ui.test.SemanticsMatcher
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -45,6 +46,11 @@ class PerfHarnessTest {
 
     @Before fun on() { PerfTrace.enabled = true; PerfTrace.reset() }
     @After fun off() { PerfTrace.enabled = false }
+
+    /** The Tracks list sorts off the main thread; wait until rows are on screen before measuring. */
+    private fun awaitRows(min: Int = 5) = compose.waitUntil(10_000) {
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).fetchSemanticsNodes().size >= min
+    }
 
     private fun record(name: String, values: Map<String, Any>) {
         val f = File("build/perf/$label.json"); f.parentFile.mkdirs()
@@ -70,8 +76,8 @@ class PerfHarnessTest {
         val lib = bigLibrary()
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
         var player by mutableStateOf(state(sorted[0], sorted))
-        compose.setContent { app.luma.ui.theme.NanaTheme { MyMusicScreen(lib, player, MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
-        compose.waitForIdle(); PerfTrace.reset()
+        compose.setContent { app.luma.ui.theme.NanaTheme { TracksScreen(lib, player, MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), androidx.compose.foundation.layout.PaddingValues()) } }
+        compose.waitForIdle(); awaitRows(); PerfTrace.reset()
         player = state(sorted[1], sorted); compose.waitForIdle()
         val skip = PerfTrace.count("MediaRow")
         PerfTrace.reset()
@@ -87,7 +93,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val lyrics = LrcParser.parse(ctx.assets.open(t.lyricsAsset!!).bufferedReader().readText())
         val pos = MutableStateFlow(0L)
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, Color(0xFF555577), NowPlayingActions()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, lyrics, app.luma.ui.rememberStaticBackdrop(Color(0xFF555577)), NowPlayingActions()) } }
         compose.waitForIdle(); PerfTrace.reset()
         val ticks = 40 // 10 s of playback at the 250 ms tick, crossing two lyric lines
         for (i in 1..ticks) { pos.value = 2_000L + i * 250L; compose.waitForIdle() }
@@ -99,7 +105,7 @@ class PerfHarnessTest {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         val pos = MutableStateFlow(7_000L)
         var seeks = 0; var lastSeek = -1L
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, Color(0xFF555577),
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), pos, false, null, app.luma.ui.rememberStaticBackdrop(Color(0xFF555577)),
             NowPlayingActions(onSeek = { seeks++; lastSeek = it })) } }
         compose.waitForIdle(); PerfTrace.reset()
         val bar = compose.onNodeWithContentDescription("Playback position")
@@ -122,10 +128,10 @@ class PerfHarnessTest {
     }
 
     @Test fun d_libraryScroll() {
-        val lib = bigLibrary(400)
+        val lib = bigLibrary(2000)
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
-        compose.setContent { app.luma.ui.theme.NanaTheme { MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), androidx.compose.foundation.layout.PaddingValues()) } }
-        compose.waitForIdle()
+        compose.setContent { app.luma.ui.theme.NanaTheme { TracksScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), androidx.compose.foundation.layout.PaddingValues()) } }
+        compose.waitForIdle(); awaitRows()
         val list = compose.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         // warm-up pass
         for (i in 1..5) { list.performScrollToIndex(i * 15); compose.waitForIdle() }
@@ -137,10 +143,10 @@ class PerfHarnessTest {
         val cpu0 = cpuNow()
         val start = System.nanoTime()
         val steps = 25
-        for (i in 1..steps) { list.performScrollToIndex(i * 15); compose.waitForIdle() }
+        for (i in 1..steps) { list.performScrollToIndex(i * 75); compose.waitForIdle() }
         val ms = (System.nanoTime() - start) / 1_000_000
         val cpuMs = (cpuNow() - cpu0) / 1_000_000
-        record("libraryScroll", mapOf("rows" to 400, "jumps" to steps, "jvmMsTotal" to ms, "jvmMsPerJump" to ms / steps, "mainThreadCpuMsPerJump" to cpuMs / steps,
+        record("libraryScroll", mapOf("rows" to 2000, "jumps" to steps, "jvmMsTotal" to ms, "jvmMsPerJump" to ms / steps, "mainThreadCpuMsPerJump" to cpuMs / steps,
             "rowCompositions" to PerfTrace.count("MediaRow")))
     }
 
@@ -164,26 +170,26 @@ class PerfHarnessTest {
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
         compose.setContent { app.luma.ui.theme.NanaTheme {
             AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}) { pad ->
-                MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), pad)
+                TracksScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), pad)
             }
         } }
-        compose.waitForIdle(); PerfTrace.reset()
+        compose.waitForIdle(); awaitRows(); PerfTrace.reset()
         val list = compose.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         list.performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.35f, durationMillis = 400) }
         compose.waitForIdle()
-        val downRows = PerfTrace.count("MediaRow"); val downDock = PerfTrace.count("Dock"); val downBody = PerfTrace.count("MyMusic.body")
+        val downRows = PerfTrace.count("MediaRow"); val downDock = PerfTrace.count("Dock"); val downBody = PerfTrace.count("Tracks.body")
         PerfTrace.reset()
         list.performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.6f, durationMillis = 400) }
         compose.waitForIdle()
         record("dockScroll", mapOf("rowsOnScrollDown" to downRows, "dockRecompositionsDown" to downDock, "screenBodyDown" to downBody,
-            "rowsOnScrollUp" to PerfTrace.count("MediaRow"), "dockRecompositionsUp" to PerfTrace.count("Dock"), "screenBodyUp" to PerfTrace.count("MyMusic.body")))
+            "rowsOnScrollUp" to PerfTrace.count("MediaRow"), "dockRecompositionsUp" to PerfTrace.count("Dock"), "screenBodyUp" to PerfTrace.count("Tracks.body")))
     }
 
     /** Two seconds of playback frames on Now Playing: nothing in the screen may change per frame (no rotation any more). */
     @Test fun g_nowPlayingFrames() {
         val t = demo.first { it.id == "demo:low-tide-letters" }
         compose.mainClock.autoAdvance = false
-        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), MutableStateFlow(20_000L), false, null, Color.Black, NowPlayingActions()) } }
+        compose.setContent { app.luma.ui.theme.NanaTheme { NowPlayingScreen(t, state(t, demo), MutableStateFlow(20_000L), false, null, app.luma.ui.rememberStaticBackdrop(Color.Black), NowPlayingActions()) } }
         compose.mainClock.advanceTimeBy(600)
         PerfTrace.reset()
         val frames = 120
@@ -202,15 +208,16 @@ class PerfHarnessTest {
         val actions = LibraryActions()
         val content: @Composable () -> Unit = {
             AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}) { pad ->
-                MyMusicScreen(lib, player, MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, actions, pad)
+                TracksScreen(lib, player, MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), pad)
             }
         }
         var choice by mutableStateOf(app.luma.ui.theme.ThemeChoice())
-        compose.mainClock.autoAdvance = false
         compose.setContent { app.luma.ui.theme.NanaTheme(remember(choice) { app.luma.ui.theme.NanaPalette.from(choice) }, content) }
+        compose.waitForIdle(); awaitRows()
+        compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(2000)
         val visibleRows = compose.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).fetchSemanticsNodes().size
-        val names = listOf("MediaRow", "MyMusic.body", "Dock")
+        val names = listOf("MediaRow", "Tracks.body", "Dock")
         val seq = listOf(
             "accent" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.BLUE),
             "accent2" to app.luma.ui.theme.ThemeChoice(app.luma.ui.theme.AccentPreset.AMBER),
@@ -234,12 +241,13 @@ class PerfHarnessTest {
         val lib = bigLibrary(200)
         val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
         val dock = DockState()
-        compose.mainClock.autoAdvance = false
         compose.setContent { app.luma.ui.theme.NanaTheme {
             AppChrome(Tab.LIBRARY, {}, sorted[3], true, {}, {}, dockState = dock) { pad ->
-                MyMusicScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, 0, {}, SortOrder.TITLE, false, LibraryActions(), pad)
+                TracksScreen(lib, state(sorted[3], sorted), MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), pad)
             }
         } }
+        compose.waitForIdle(); awaitRows()
+        compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(500)
         PerfTrace.reset()
         val before = compose.onNodeWithContentDescription("Search").getBoundsInRoot()
@@ -247,7 +255,7 @@ class PerfHarnessTest {
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
         val after = compose.onNodeWithContentDescription("Search").getBoundsInRoot()
         val collapsedOk = (after.bottom - after.top) < (before.bottom - before.top)
-        val cRows = PerfTrace.count("MediaRow"); val cBody = PerfTrace.count("MyMusic.body"); val cDock = PerfTrace.count("Dock")
+        val cRows = PerfTrace.count("MediaRow"); val cBody = PerfTrace.count("Tracks.body"); val cDock = PerfTrace.count("Dock")
         PerfTrace.reset()
         compose.runOnUiThread { dock.expand(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
         repeat(40) { compose.mainClock.advanceTimeByFrame() }
@@ -255,7 +263,68 @@ class PerfHarnessTest {
         record("dockToggle", mapOf("framesEachWay" to 40, "searchHeightBefore" to "${before.bottom - before.top}", "searchHeightCollapsed" to "${after.bottom - after.top}",
             "collapsed" to collapsedOk, "expandedAgain" to expandedOk,
             "rowsOnCollapse" to cRows, "screenBodyOnCollapse" to cBody, "dockRecompositionsOnCollapse" to cDock,
-            "rowsOnExpand" to PerfTrace.count("MediaRow"), "screenBodyOnExpand" to PerfTrace.count("MyMusic.body"),
+            "rowsOnExpand" to PerfTrace.count("MediaRow"), "screenBodyOnExpand" to PerfTrace.count("Tracks.body"),
             "dockRecompositionsOnExpand" to PerfTrace.count("Dock")))
+    }
+
+    /** Changing the Tracks sort: every sort runs off the main thread, and rows only appear once it is done. */
+    @Test fun j_tracksSortOffMainThread() {
+        val lib = bigLibrary(2000)
+        var sort by mutableStateOf(TrackSort.TITLE)
+        var asc by mutableStateOf(true)
+        compose.setContent { app.luma.ui.theme.NanaTheme { TracksScreen(lib, PlayerUiState(), MusicAccess.GRANTED, sort, asc, TracksActions(), androidx.compose.foundation.layout.PaddingValues()) } }
+        compose.waitForIdle(); awaitRows()
+        PerfTrace.reset()
+        val t0 = System.nanoTime()
+        listOf(TrackSort.ARTIST to true, TrackSort.DATE_ADDED to false, TrackSort.TITLE to false, TrackSort.DURATION to true).forEach { (s, a) ->
+            compose.runOnUiThread { sort = s; asc = a }
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { PerfTrace.count("sort.total") >= 1 }
+        }
+        compose.waitUntil(10_000) { PerfTrace.count("sort.total") >= 4 }
+        record("tracksSort", mapOf("tracks" to 2000, "sorts" to PerfTrace.count("sort.total"), "sortsOnMainThread" to PerfTrace.count("sort.mainThread"),
+            "jvmMsFor4Sorts" to (System.nanoTime() - t0) / 1_000_000))
+    }
+
+    /** 2,000 tracks inside the chrome, playing: ten seconds of position ticks recompose no rows and no screen body. */
+    @Test fun k_tracksPositionTicks() {
+        val lib = bigLibrary(2000)
+        val sorted = sortTracks(lib.userTracks, SortOrder.TITLE)
+        val player = state(sorted[3], sorted)
+        val position = MutableStateFlow(0L)
+        compose.setContent { app.luma.ui.theme.NanaTheme {
+            AppChrome(Tab.TRACKS, {}, sorted[3], true, {}, {}) { pad ->
+                TracksScreen(lib, player, MusicAccess.GRANTED, TrackSort.TITLE, true, TracksActions(), pad)
+            }
+        } }
+        compose.waitForIdle(); awaitRows(); PerfTrace.reset()
+        repeat(40) { position.value += 250; compose.waitForIdle() }
+        record("tracksPositionTicks", mapOf("ticks" to 40, "rows" to PerfTrace.count("MediaRow"), "screenBody" to PerfTrace.count("Tracks.body"), "dock" to PerfTrace.count("Dock")))
+    }
+
+    /**
+     * Artwork gradient cross-fade (400 ms): the colors animate frame by frame and are read only in the draw phase, so
+     * the Now Playing body and seek section do not recompose. (Robolectric doesn't run the draw phase, so the animated
+     * color is sampled directly instead of counting draws.)
+     */
+    @Test fun l_gradientCrossFade() {
+        val t = demo.first { it.id == "demo:neon-orchard" }
+        val player = state(t, demo)
+        val position = MutableStateFlow(20_000L)
+        var target by mutableStateOf(app.luma.ui.theme.GradientColors(Color(0xFF3A2A5A), Color(0xFF221833)))
+        var backdrop: app.luma.ui.NowPlayingBackdrop? = null
+        val npActions = NowPlayingActions()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { app.luma.ui.theme.NanaTheme {
+            val b = app.luma.ui.rememberBackdrop(target, Color.Black, reduceMotion = false)
+            backdrop = b
+            NowPlayingScreen(t, player, position, false, null, b, npActions)
+        } }
+        compose.mainClock.advanceTimeBy(1000)
+        PerfTrace.reset()
+        compose.runOnUiThread { target = app.luma.ui.theme.GradientColors(Color(0xFF5A2A1A), Color(0xFF331810)); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        val samples = (1..30).map { compose.mainClock.advanceTimeByFrame(); backdrop!!.currentTop }
+        record("gradientCrossFade", mapOf("frames" to 30, "distinctAnimatedColors" to samples.distinct().size,
+            "reachedTarget" to (samples.last() == Color(0xFF5A2A1A)), "nowPlayingBody" to PerfTrace.count("NowPlaying.body"), "seek" to PerfTrace.count("Seek")))
     }
 }

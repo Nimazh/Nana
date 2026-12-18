@@ -16,6 +16,12 @@ data class TrackEntity(
     val source: String,
     val dateAdded: Long,
     val displayName: String?,
+    // v2 (Nana 0.6.0): sorting and library filters. Defaults keep v1 rows valid after the migration.
+    @ColumnInfo(defaultValue = "0") val dateModified: Long = 0,
+    @ColumnInfo(defaultValue = "0") val year: Int = 0,
+    @ColumnInfo(defaultValue = "0") val trackNumber: Int = 0,
+    @ColumnInfo(defaultValue = "") val folder: String = "",
+    @ColumnInfo(defaultValue = "") val volume: String = "",
 )
 
 @Entity(tableName = "likes")
@@ -105,6 +111,10 @@ abstract class LibraryDao {
 
     @Query("SELECT * FROM play_stats") abstract fun observeStats(): Flow<List<PlayStatEntity>>
     @Query("SELECT * FROM play_stats WHERE trackId = :id") abstract suspend fun stat(id: String): PlayStatEntity?
+    @Query("DELETE FROM play_stats") abstract suspend fun clearStats()
+    @Query("SELECT * FROM likes") abstract suspend fun allLikes(): List<LikeEntity>
+    @Query("SELECT * FROM playlists") abstract suspend fun allPlaylists(): List<PlaylistEntity>
+    @Query("SELECT * FROM tracks") abstract suspend fun allTracks(): List<TrackEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun putStat(s: PlayStatEntity)
 
     @Transaction
@@ -120,9 +130,20 @@ abstract class LibraryDao {
 @Database(
     entities = [TrackEntity::class, LikeEntity::class, PlaylistEntity::class, PlaylistTrackEntity::class,
         QueueItemEntity::class, PlaybackStateEntity::class, PlayStatEntity::class, LyricsEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao
+}
+
+/** 1 → 2: new track columns for sorting and filtering. Existing rows keep every value; new columns start empty. */
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE tracks ADD COLUMN dateModified INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN trackNumber INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN volume TEXT NOT NULL DEFAULT ''")
+    }
 }

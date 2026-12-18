@@ -39,6 +39,12 @@ class ActivityActions(
     val importFiles: () -> Unit,
     val pickLyrics: () -> Unit,
     val openAppSettings: () -> Unit,
+    val pickLyricsFolder: () -> Unit = {},
+    val exportBackup: () -> Unit = {},
+    val importBackup: () -> Unit = {},
+    val shareLog: () -> Unit = {},
+    val openUrl: (String) -> Unit = {},
+    val openSystemEq: (Int) -> Unit = {},
 )
 
 @Composable
@@ -53,6 +59,7 @@ object AccentCache {
     fun key(art: Art): String = when (art) { is Art.Res -> "res:" + art.id; is Art.Audio -> art.uri }
     fun get(art: Art): Color? = cache.get(key(art))?.let { Color(it) }
     fun put(art: Art, c: Color) { cache.put(key(art), c.toArgb()) }
+    fun clear() = cache.evictAll()
 }
 
 /** Dominant colour of the cover for the Now Playing wash. Demo tracks carry a precomputed accent. */
@@ -110,7 +117,11 @@ private val CoverBounds = BoundsTransform { _, _ -> tween(280, easing = FastOutS
 fun LumaRoot(vm: LumaViewModel, actions: ActivityActions) {
     val prefs = vm.prefs.collectAsStateWithLifecycle().value
     // One immutable palette for the whole tree; changing it never touches the player or the navigation state.
-    val palette = remember(prefs?.theme) { NanaPalette.from(prefs?.theme ?: ThemeChoice()) }
+    val ctx = LocalContext.current
+    // Material You (Android 12+): the wallpaper's primary color replaces the accent, still made legible.
+    val dynamicSeed = if (prefs?.materialYou == true && android.os.Build.VERSION.SDK_INT >= 31)
+        remember { androidx.compose.material3.dynamicDarkColorScheme(ctx).primary } else null
+    val palette = remember(prefs?.theme, dynamicSeed) { NanaPalette.from(prefs?.theme ?: ThemeChoice(), dynamicSeed) }
     NanaTheme(palette) {
         if (prefs == null) { Box(Modifier.fillMaxSize().background(palette.bg)); return@NanaTheme }
         if (!prefs.onboardingDone) {
@@ -202,15 +213,20 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
                 val likedName = stringResource(R.string.np_source_liked)
                 val queueName = stringResource(R.string.np_source_queue)
                 val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
-                // Optional, static artwork tint: computed once per cover off the main thread, cached, never animated.
+                // Backdrop: a soft gradient from the cover (default), plain black or the plain theme background.
                 val palette = LocalPalette.current
-                val background = if (prefs.tintPlayer && t.art != null) {
-                    val cover0 = rememberAccent(t)
-                    remember(cover0, palette.bg) { artworkTint(palette.bg, cover0) }
-                } else palette.bg
+                val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(t) else null
+                val base = if (prefs.playerBackground == PlayerBackground.PLAIN_BLACK) Color.Black else palette.bg
+                val target = when {
+                    prefs.playerBackground != PlayerBackground.ARTWORK_GRADIENT -> NowPlayingGradient.flat(base)
+                    swatches != null -> remember(swatches, base) { NowPlayingGradient.fromCover(swatches.first, swatches.second, base) }
+                    t.art == null -> remember(palette.accent, base) { NowPlayingGradient.fromAccent(palette.accent, base) }
+                    else -> null
+                }
+                val backdrop = rememberBackdrop(target ?: NowPlayingGradient.flat(base), base, reduceMotion)
                 NowPlayingScreen(
                     track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
-                    background = background,
+                    backdrop = backdrop,
                     actions = NowPlayingActions(
                         onBack = { vm.nowPlayingOpen = false }, onLike = { vm.toggleLike(t) }, onToggle = vm::togglePlay,
                         onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
@@ -218,6 +234,7 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
                         onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
                         onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
                         onAddToPlaylist = { vm.pickerTrack = t },
+                        onSleepTimer = { vm.sleepOpen = true },
                     ),
                     coverModifier = cover,
                     controlsModifier = controls,
@@ -257,6 +274,17 @@ private fun Screens(
         )
     }
 
+    val tracksActions = remember(vm, actions) {
+        TracksActions(
+            onPlayList = vm::playList, onShuffle = vm::playShuffled, onSort = { st, asc -> vm.setTracksSort(st, asc) },
+            onTrackActions = { vm.actionTarget = ActionTarget(it) }, onTogglePlay = vm::togglePlay,
+            onPlayNext = vm::playNextAll, onAddToQueue = vm::addToQueueAll, onAddToPlaylist = { vm.pickerTracks = it }, onLike = { vm.likeAll(it) },
+            onGrant = actions.requestAccess, onImport = actions.importFiles, onOpenAppSettings = actions.openAppSettings,
+            onOpenLibrarySettings = { vm.push(Route.SettingsSection(SettingsPage.LIBRARY)) },
+        )
+    }
+    val settingsActions = rememberSettingsActions(vm, actions)
+
     AnimatedContent(
         targetState = route,
         transitionSpec = { if (reduceMotion) fadeIn(tween(80)) togetherWith fadeOut(tween(80)) else fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
@@ -272,16 +300,9 @@ private fun Screens(
                 Route.Library -> MyMusicScreen(lib, player, access, vm.libraryChip, { vm.libraryChip = it }, prefs.sort,
                     showBack = vm.stack.size > 1, actions = libraryActions, contentPadding = padding)
                 Route.Search -> SearchScreen(lib, player, vm.searchQuery, { vm.searchQuery = it }, vm.searchAutoFocus, libraryActions, padding)
-                Route.Settings -> SettingsScreen(
-                    prefs, lib, access, BuildConfig.VERSION_NAME,
-                    SettingsActions(
-                        onName = vm::setName, onGrant = actions.requestAccess, onRescan = vm::rescan, onOpenAppSettings = actions.openAppSettings,
-                        onImport = actions.importFiles, onShowDemo = vm::setShowDemo, onReduceMotion = vm::setReduceMotion, onGlass = vm::setGlass,
-                        onAccent = { a, h -> vm.setAccent(a, h) }, onBackground = vm::setBackground, onTintPlayer = vm::setTintPlayer,
-                        onPerfOverlay = vm::setPerfOverlay,
-                    ),
-                    padding,
-                )
+                Route.Tracks -> TracksScreen(lib, player, access, prefs.tracksSort, prefs.tracksAscending, tracksActions, padding)
+                Route.Settings -> SettingsScreen(rememberSettingsState(vm, lib, access, prefs), settingsActions, padding)
+                is Route.SettingsSection -> SettingsDetail(r.section, rememberSettingsState(vm, lib, access, prefs), settingsActions, padding)
                 is Route.AlbumDetail -> {
                     val album = remember(lib, r.key) { albumsOf(lib.allTracks).find { it.key == r.key } }
                     if (album == null) MissingDetail(vm) else DetailScreen(
@@ -291,7 +312,7 @@ private fun Screens(
                     )
                 }
                 is Route.ArtistDetail -> {
-                    val artist = remember(lib, r.name) { artistsOf(lib.allTracks).find { it.name == r.name } }
+                    val artist = remember(lib, r.name) { artistsOf(lib.allTracks, lib.separators).find { it.name == r.name } }
                     if (artist == null) MissingDetail(vm) else DetailScreen(
                         DetailKind.ARTIST, artist.name,
                         pluralStringResource(R.plurals.songs, artist.tracks.size, artist.tracks.size) + " · " +
@@ -329,6 +350,46 @@ private fun Screens(
 @Composable
 private fun MissingDetail(vm: LumaViewModel) { LaunchedEffect(Unit) { vm.back() } }
 
+@Composable
+private fun rememberSettingsState(vm: LumaViewModel, lib: LibraryState, access: MusicAccess, prefs: Prefs): SettingsState {
+    val ctx = LocalContext.current
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    val sleep by vm.sleepTimer.state.collectAsStateWithLifecycle()
+    val caps by vm.effectsCaps.collectAsStateWithLifecycle()
+    val session by vm.audioSessionId.collectAsStateWithLifecycle()
+    val systemEq = remember(session) {
+        session != 0 && app.luma.playback.AudioEffects.panelIntent(session, ctx.packageName).resolveActivity(ctx.packageManager) != null
+    }
+    val volumes = remember(lib.volumes) { (vm.mountedVolumes() + lib.volumes.keys).distinct().filter { it.isNotEmpty() }.map { it to vm.volumeLabel(it) } }
+    var logBytes by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(prefs.debugLog, prefs.crashLog) { logBytes = withContext(Dispatchers.IO) { app.luma.diag.NanaLog.sizeBytes() } }
+    return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes)
+}
+
+@Composable
+private fun rememberSettingsActions(vm: LumaViewModel, actions: ActivityActions): SettingsActions {
+    val ctx = LocalContext.current
+    return remember(vm, actions) {
+        fun confirm(t: Int, b: Int, a: Int, run: () -> Unit) { vm.dialog = DialogState.Confirm(ctx.getString(t), ctx.getString(b), ctx.getString(a), run) }
+        SettingsActions(
+            onName = vm::setName, onGrant = actions.requestAccess, onRescan = { vm.rescan(manual = true) }, onOpenAppSettings = actions.openAppSettings,
+            onImport = actions.importFiles, onShowDemo = vm::setShowDemo, onReduceMotion = vm::setReduceMotion, onGlass = vm::setGlass,
+            onAccent = { a, h -> vm.setAccent(a, h) }, onBackground = vm::setBackground, onPerfOverlay = vm::setPerfOverlay,
+            onOpen = { vm.push(Route.SettingsSection(it)) }, onBack = { vm.back() },
+            onPlayback = { vm.updatePlayback(it) }, onEq = { vm.updateEq(it) }, onLibrary = { vm.updateLibrary(it) }, onLyrics = { vm.updateLyrics(it) },
+            onPickLyricsFolder = actions.pickLyricsFolder, onMaterialYou = vm::setMaterialYou, onPlayerBackground = vm::setPlayerBackground,
+            onNotificationActions = vm::setNotificationActions, onOpenSleep = { vm.sleepOpen = true },
+            onOpenSystemEq = { actions.openSystemEq(vm.audioSessionId.value) },
+            onExport = actions.exportBackup, onImportBackup = actions.importBackup,
+            onClearArtwork = { confirm(R.string.clear_artwork_confirm, R.string.clear_artwork_confirm_body, R.string.clear) { vm.clearArtworkCache() } },
+            onClearHistory = { confirm(R.string.clear_history_confirm, R.string.clear_history_confirm_body, R.string.clear) { vm.clearPlayHistory() } },
+            onCrashLog = vm::setCrashLog, onDebugLog = vm::setDebugLog, onShareLog = actions.shareLog,
+            onClearLogs = { confirm(R.string.clear_logs_confirm, R.string.clear_logs_confirm_body, R.string.clear) { vm.clearLogs() } },
+            onOpenGithub = { actions.openUrl("https://github.com/Nimazh/Nana") },
+        )
+    }
+}
+
 private fun detailActions(vm: LumaViewModel, tracks: List<Track>) = DetailActions(
     onBack = { vm.back() },
     onPlay = { sh -> if (sh) vm.playShuffled(tracks) else vm.playList(tracks, 0) },
@@ -345,7 +406,17 @@ private fun Overlays(vm: LumaViewModel, lib: LibraryState, player: app.luma.play
     }
     if (vm.lyricsOpen && current != null) {
         val lyrics = rememberLyrics(current, vm::loadLyrics)
-        LumaSheet({ vm.lyricsOpen = false }) { lyrics?.let { LyricsContent(current, it, vm.position) } }
+        val lp = vm.prefs.collectAsStateWithLifecycle().value?.lyrics ?: LyricsPrefs()
+        LumaSheet({ vm.lyricsOpen = false }) { lyrics?.let { LyricsContent(current, it, vm.position, lp.offsetMs, lp.size.scale) } }
+    }
+    if (vm.sleepOpen) {
+        val st by vm.sleepTimer.state.collectAsStateWithLifecycle()
+        LumaSheet({ vm.sleepOpen = false }) {
+            SleepTimerContent(st, { vm.sleepTimer.remainingMs() },
+                onStart = { vm.sleepTimer.start(it); vm.sleepOpen = false },
+                onEndOfTrack = { vm.sleepTimer.endOfTrack(); vm.sleepOpen = false },
+                onCancel = { vm.sleepTimer.cancel() })
+        }
     }
     vm.actionTarget?.let { target ->
         val t = target.track
@@ -372,9 +443,15 @@ private fun Overlays(vm: LumaViewModel, lib: LibraryState, player: app.luma.play
         PlaylistPicker(lib.playlists, onPick = { vm.addToPlaylist(it, t); vm.pickerTrack = null },
             onNew = { vm.pickerTrack = null; vm.dialog = DialogState.CreatePlaylist(t) }, onDismiss = { vm.pickerTrack = null })
     }
+    if (vm.pickerTracks.isNotEmpty()) {
+        val batch = vm.pickerTracks
+        PlaylistPicker(lib.playlists, onPick = { vm.addAllToPlaylist(it, batch); vm.pickerTracks = emptyList() },
+            onNew = { vm.pickerTracks = emptyList(); vm.dialog = DialogState.CreatePlaylist(addTracks = batch) }, onDismiss = { vm.pickerTracks = emptyList() })
+    }
     when (val d = vm.dialog) {
         is DialogState.CreatePlaylist -> NameDialog(stringResource(R.string.new_playlist), "", stringResource(R.string.create),
-            { vm.createPlaylist(it, d.addTrack); vm.dialog = null }, { vm.dialog = null })
+            { vm.createPlaylist(it, d.addTrack, d.addTracks); vm.dialog = null }, { vm.dialog = null })
+        is DialogState.Confirm -> ConfirmDialog(d.title, d.body, d.action, { d.onConfirm(); vm.dialog = null }, { vm.dialog = null })
         is DialogState.RenamePlaylist -> NameDialog(stringResource(R.string.rename), d.name, stringResource(R.string.save),
             { vm.renamePlaylist(d.id, it); vm.dialog = null }, { vm.dialog = null })
         is DialogState.DeletePlaylist -> ConfirmDialog(stringResource(R.string.delete_playlist_title, d.name), stringResource(R.string.delete_playlist_body),

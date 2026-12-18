@@ -76,4 +76,11 @@ class NanaBenchmarks(private val glass: Boolean) {
         startupMode = StartupMode.WARM, compilationMode = compilation,
         setupBlock = { launch(glass) },
     ) { switchTabs() }
+
+    /** Fast flings through 2,000 tracks in the Tracks tab while playing. */
+    @Test fun tracksScroll2000() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 6,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass, tracks = 2000); ensurePlaying(); openLibrary() },
+    ) { flingLibrary(times = 3) }
 }

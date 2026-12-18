@@ -95,8 +95,11 @@ class ScreenshotTest {
     private fun dock(collapsed: Boolean) = androidx.compose.runtime.remember { DockState().also { if (collapsed) it.collapse() } }
 
     @Composable
-    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false, source: String = "All songs", background: androidx.compose.ui.graphics.Color? = null) =
-        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics, background ?: LocalPalette.current.bg, NowPlayingActions(), sourceLabel = source)
+    private fun NowPlaying(t: Track, lyrics: Lyrics?, pos: Long, liked: Boolean = false, source: String = "All songs", background: androidx.compose.ui.graphics.Color? = null,
+                           gradient: GradientColors? = null) =
+        NowPlayingScreen(t, playing(t, demo), MutableStateFlow(pos), liked, lyrics,
+            app.luma.ui.rememberBackdrop(gradient ?: gradientFor(t, LocalPalette.current), background ?: LocalPalette.current.bg, reduceMotion = true),
+            NowPlayingActions(), sourceLabel = source)
 
     @Composable
     private fun hazeMod(): Modifier {
@@ -223,7 +226,7 @@ class ScreenshotTest {
 
     @Test fun s16_settings() = shot("16_settings") {
         AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
-            SettingsScreen(Prefs(onboardingDone = true, userName = "Nima"), userLibrary(), MusicAccess.GRANTED, "0.1.0", SettingsActions(), pad)
+            SettingsScreen(settingsState(Prefs(onboardingDone = true, userName = "Nima")), SettingsActions(), pad)
         }
     }
 
@@ -298,7 +301,7 @@ class ScreenshotTest {
     @Composable
     private fun Appearance(prefs: Prefs) = AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
         val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
-        SettingsScreen(prefs, userLibrary(), MusicAccess.GRANTED, "0.5.0", SettingsActions(), pad, listState = state)
+        SettingsDetail(SettingsPage.APPEARANCE, settingsState(prefs), SettingsActions(), pad, listState = state)
     }
 
     @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
@@ -311,14 +314,132 @@ class ScreenshotTest {
 
     @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
     @Test fun t06_appearanceCustom() = shot("16c_appearance_gray_custom", palette = grayCustom) {
-        Appearance(Prefs(onboardingDone = true, userName = "Nima", theme = grayCustom.choice, tintPlayer = true))
+        Appearance(Prefs(onboardingDone = true, userName = "Nima", theme = grayCustom.choice, playerBackground = PlayerBackground.PLAIN_THEME))
     }
 
-    @Test fun t07_nowPlayingTint() {
+    @Test fun t07_nowPlayingGradientColorful() {
         val t = d("neon-orchard")
-        val tint = artworkTint(NanaPalette.Default.bg, androidx.compose.ui.graphics.Color(t.accent ?: 0xFF4E8A7A))
-        shot("28_now_playing_tint") { NowPlaying(t, null, 48_000, liked = true, source = "Orchard EP", background = tint) }
+        shot("28_now_playing_gradient_colorful") { NowPlaying(t, null, 48_000, liked = true, source = "Orchard EP") }
     }
 
     @Test fun t08_nowPlayingGrayBlue() = shot("29_now_playing_gray_blue", palette = grayBlue) { NowPlaying(d("paper-moons"), null, 20_000, liked = true) }
+
+    // ---- 0.6.0: Tracks, Settings, artwork gradient ----
+
+    /** Same pipeline as the app (≈96 px decode → Palette → legibility clamp), computed inline so screenshots are deterministic. */
+    private fun gradientFor(t: Track, p: NanaPalette): GradientColors {
+        val art = t.art as? Art.Res ?: return NowPlayingGradient.fromAccent(p.accent, p.bg)
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+        val bmp = android.graphics.BitmapFactory.decodeResource(ctx.resources, art.id, opts)
+        val pal = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate()
+        val dom = pal.vibrantSwatch ?: pal.darkVibrantSwatch ?: pal.dominantSwatch ?: return NowPlayingGradient.fromAccent(p.accent, p.bg)
+        val comp = pal.darkMutedSwatch ?: pal.mutedSwatch ?: pal.darkVibrantSwatch
+        return NowPlayingGradient.fromCover(androidx.compose.ui.graphics.Color(dom.rgb), comp?.let { androidx.compose.ui.graphics.Color(it.rgb) }, p.bg)
+    }
+
+    private fun bigUserLibrary(n: Int = 240): LibraryState {
+        val names = listOf("Amber", "Bloom", "Cinder", "Drift", "Echo", "Fable", "Gale", "Harbor", "Ivory", "Juniper", "Kite", "Lumen", "Meadow",
+            "Nocturne", "Orbit", "Prism", "Quiet", "River", "Saffron", "Tide", "Umber", "Vale", "Willow", "Yarrow", "Zephyr", "آرام", "باران", "پرواز", "دریا", "شب", "ماه")
+        val user = (0 until n).map { i ->
+            val d = demo[i % demo.size]
+            d.copy(id = "ms:big$i", title = names[i % names.size] + " " + (i / names.size + 1), source = TrackSource.DEVICE,
+                dateAdded = 1_760_000_000_000L + i * 3_600_000L, durationMs = 120_000L + (i * 7919L % 240_000L), year = 1990 + i % 35,
+                trackNumber = i % 12 + 1, folder = if (i % 5 == 0) "Music/WhatsApp Audio/" else "Music/Albums/", volume = "external_primary")
+        }
+        return LibraryState(true, user, emptyList(), folders = mapOf("Music/Albums/" to n * 4 / 5, "Music/WhatsApp Audio/" to n / 5, "Recordings/" to 12),
+            volumes = mapOf("external_primary" to n, "1a2b-3c4d" to 0))
+    }
+
+    private fun settingsState(prefs: Prefs, lib: LibraryState = bigUserLibrary()) = SettingsState(
+        prefs, lib, MusicAccess.GRANTED, "0.6.0",
+        effects = app.luma.playback.EffectsCaps(true, listOf(60, 230, 910, 3600, 14000), -1500, 1500, bassSupported = true),
+        systemEqAvailable = true, volumes = listOf("external_primary" to "Internal storage", "1a2b-3c4d" to "SanDisk SD card"), logBytes = 18_432,
+    )
+
+    @Composable
+    private fun Tracks(lib: LibraryState, sort: TrackSort, asc: Boolean, selection: Set<String> = emptySet(), scroller: Float? = null) {
+        val t = lib.userTracks[3]
+        AppChrome(Tab.TRACKS, {}, t, true, {}, {}, contentModifier = hazeMod()) { pad ->
+            TracksScreen(lib, playing(t, lib.userTracks), MusicAccess.GRANTED, sort, asc, TracksActions(), pad,
+                initialSelection = selection, previewScrollerAt = scroller)
+        }
+    }
+
+    private fun waitRows() = compose.waitUntil(10_000) {
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).fetchSemanticsNodes().size > 3
+    }
+
+    private fun shotAsync(name: String, rtl: Boolean = false, palette: NanaPalette = NanaPalette.Default, content: @Composable () -> Unit) {
+        compose.setContent {
+            val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn),
+                androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) { NanaTheme(palette) { content() } }
+        }
+        compose.waitForIdle(); waitRows(); compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Test fun u01_tracksTitle() { glassOn = true; shotAsync("30_tracks_title") { Tracks(bigUserLibrary(), TrackSort.TITLE, true) } }
+    @Test fun u02_tracksArtist() { glassOn = true; shotAsync("31_tracks_artist") { Tracks(bigUserLibrary(), TrackSort.ARTIST, true) } }
+    @Test fun u03_tracksDateAdded() { glassOn = true; shotAsync("32_tracks_date_added") { Tracks(bigUserLibrary(), TrackSort.DATE_ADDED, false) } }
+    @Test fun u04_tracksDuration() { glassOn = true; shotAsync("33_tracks_duration") { Tracks(bigUserLibrary(), TrackSort.DURATION, false) } }
+    @Test fun u05_tracksSelect() {
+        val lib = bigUserLibrary(); glassOn = true
+        shotAsync("34_tracks_multiselect") { Tracks(lib, TrackSort.TITLE, true, selection = setOf("ms:big0", "ms:big31", "ms:big62")) }
+    }
+    @Test fun u06_tracksScroller() { glassOn = true; shotAsync("35_tracks_fast_scroller") { Tracks(bigUserLibrary(), TrackSort.TITLE, true, scroller = 0.42f) } }
+    @Test fun u07_tracksRtl() { glassOn = true; shotAsync("36_tracks_rtl", rtl = true) { Tracks(bigUserLibrary(), TrackSort.TITLE, false, scroller = 0.9f) } }
+    @Test fun u08_tracksGlassOff() { glassOn = false; shotAsync("37_tracks_glass_off") { Tracks(bigUserLibrary(), TrackSort.TITLE, true) } }
+    @Config(qualifiers = "w320dp-h700dp-xxhdpi")
+    @Test fun u09_tracksNarrow() { glassOn = true; shotAsync("38_tracks_320dp") { Tracks(bigUserLibrary(), TrackSort.TITLE, true) } }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v00_settingsMain() = shot("40_settings_main") {
+        AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad -> SettingsScreen(settingsState(Prefs(onboardingDone = true, userName = "Nima")), SettingsActions(), pad) }
+    }
+    private fun page(p: SettingsPage, name: String, prefs: Prefs = Prefs(onboardingDone = true), rtl: Boolean = false) = shot(name, rtl = rtl) {
+        AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad -> SettingsDetail(p, settingsState(prefs), SettingsActions(), pad) }
+    }
+    @Config(qualifiers = "w390dp-h1600dp-xxhdpi")
+    @Test fun v01_playback() = page(SettingsPage.PLAYBACK, "41_settings_playback",
+        Prefs(playback = PlaybackPrefs(fadeSkip = true, speed = 1.25f, normalization = Normalization.ALBUM)))
+    @Config(qualifiers = "w390dp-h1600dp-xxhdpi")
+    @Test fun v02_sound() = page(SettingsPage.SOUND, "42_settings_sound", Prefs(eq = EqPrefs(enabled = true, preset = "rock", bassBoost = 300)))
+    @Config(qualifiers = "w390dp-h1600dp-xxhdpi")
+    @Test fun v03_library() = page(SettingsPage.LIBRARY, "43_settings_library",
+        Prefs(library = LibraryPrefs(excludedFolders = setOf("Music/WhatsApp Audio/"), separators = setOf(";", "&", "feat."))))
+    @Config(qualifiers = "w390dp-h1200dp-xxhdpi")
+    @Test fun v04_lyrics() = page(SettingsPage.LYRICS, "44_settings_lyrics", Prefs(lyrics = LyricsPrefs(offsetMs = 300, size = LyricsSize.LARGE)))
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    @Test fun v05_appearance() = page(SettingsPage.APPEARANCE, "45_settings_appearance")
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v06_notification() = page(SettingsPage.NOTIFICATION, "46_settings_notification")
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v07_backup() = page(SettingsPage.BACKUP, "47_settings_backup")
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v08_diagnostics() = page(SettingsPage.DIAGNOSTICS, "48_settings_diagnostics")
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v09_about() = page(SettingsPage.ABOUT, "49_settings_about")
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v10_licenses() = page(SettingsPage.LICENSES, "50_settings_licenses")
+    @Config(qualifiers = "w390dp-h1600dp-xxhdpi")
+    @Test fun v11_playbackRtl() = page(SettingsPage.PLAYBACK, "51_settings_playback_rtl", rtl = true)
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test fun v12_soundUnsupported() = shot("52_settings_sound_unsupported") {
+        AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
+            SettingsDetail(SettingsPage.SOUND, settingsState(Prefs()).copy(effects = app.luma.playback.EffectsCaps(false, reason = "unsupported"), systemEqAvailable = false), SettingsActions(), pad)
+        }
+    }
+
+    @Test fun w01_npBright() = shot("53_np_bright_cover") { NowPlaying(d("glasshouse"), null, 30_000, source = "Quiet Systems") }
+    @Test fun w02_npDark() = shot("54_np_dark_cover") { NowPlaying(d("slow-signal"), null, 30_000, source = "Quiet Systems") }
+    @Test fun w03_npColorful() = shot("55_np_colorful_cover") { NowPlaying(d("paper-moons"), null, 30_000, liked = true) }
+    @Test fun w04_npNoArt() = shot("56_np_no_artwork") { NowPlaying(d("long-way-home"), null, 30_000) }
+    @Test fun w05_npPlainBlack() = shot("57_np_plain_black") { NowPlaying(d("neon-orchard"), null, 30_000, gradient = NowPlayingGradient.flat(androidx.compose.ui.graphics.Color.Black), background = androidx.compose.ui.graphics.Color.Black) }
+    @Test fun w06_npPersian() = shot("58_np_persian_title") { NowPlaying(d("shab"), null, 30_000, source = "شب") }
+    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    @Test fun w07_np320() = shot("59_np_320dp") { NowPlaying(d("neon-orchard"), null, 30_000) }
+    @Test fun w08_npGray() = shot("60_np_gradient_dark_gray", palette = NanaPalette.from(ThemeChoice(background = BackgroundStyle.DARK_GRAY))) { NowPlaying(d("tidelines".let { "low-tide-letters" }), null, 30_000) }
 }

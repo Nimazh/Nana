@@ -16,16 +16,19 @@ import java.io.File
 class UpgradeCompatibilityTest {
     @Test fun applicationIdIsUnchanged() = assertEquals("app.luma", BuildConfig.APPLICATION_ID)
 
-    @Test fun versionCodeMovesForward() = assertTrue(BuildConfig.VERSION_CODE > 1)
+    @Test fun versionCodeMovesForward() = assertTrue(BuildConfig.VERSION_CODE >= 7)
 
-    @Test fun databaseSchemaIdentityMatchesLuma010() {
-        val schema = File("schemas/app.luma.data.db.LumaDatabase/1.json").readText()
-        assertTrue("Room schema changed; a migration would be required", schema.contains("\"identityHash\": \"a1400f5d719441b03097a4a42d353801\""))
+    @Test fun databaseSchemaV1IsUnchangedAndV2HasAMigration() {
+        val v1 = File("schemas/app.luma.data.db.LumaDatabase/1.json").readText()
+        assertTrue("schema 1 must stay exactly as shipped in 0.1.0–0.5.1", v1.contains("\"identityHash\": \"a1400f5d719441b03097a4a42d353801\""))
+        assertTrue(File("schemas/app.luma.data.db.LumaDatabase/2.json").exists())
+        assertEquals(1, app.luma.data.db.MIGRATION_1_2.startVersion); assertEquals(2, app.luma.data.db.MIGRATION_1_2.endVersion)
+        assertTrue(File("src/main/java/app/luma/LumaApplication.kt").readText().contains("addMigrations(app.luma.data.db.MIGRATION_1_2)"))
     }
 
     @Test fun lumaDatabaseFileOpensUnderTheSameName() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.databaseBuilder(ctx, LumaDatabase::class.java, "luma.db").allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, LumaDatabase::class.java, "luma.db").addMigrations(app.luma.data.db.MIGRATION_1_2).allowMainThreadQueries().build()
         db.openHelper.writableDatabase
         assertTrue(ctx.getDatabasePath("luma.db").exists())
         db.close()

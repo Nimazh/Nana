@@ -60,15 +60,78 @@ object LrcParser {
 }
 
 class LyricsLoader(private val context: Context) {
-    suspend fun load(track: Track): Lyrics? = withContext(Dispatchers.IO) {
+    /** name (lower-case, without extension) → document uri, for the user's lyrics folder. Built lazily, off the main thread. */
+    @Volatile private var index: Pair<String, Map<String, Uri>>? = null
+
+    fun invalidate() { index = null }
+
+    /**
+     * Attached lyrics first, then bundled demo lyrics, then a same-named .lrc (or .txt): in the lyrics folder the user
+     * granted, then next to the song via MediaStore where Android lets Nana see it (older versions, or files Nana can
+     * read). Plain text stays plain; only timestamped .lrc is ever shown as synced.
+     */
+    suspend fun load(track: Track, folderUri: String? = null): Lyrics? = withContext(Dispatchers.IO) {
         runCatching {
             val text = when {
-                track.lyricsUri != null -> context.contentResolver.openInputStream(Uri.parse(track.lyricsUri))
-                    ?.bufferedReader()?.use { it.readText().take(512_000) }
+                track.lyricsUri != null -> read(Uri.parse(track.lyricsUri))
                 track.lyricsAsset != null -> context.assets.open(track.lyricsAsset).bufferedReader().use { it.readText() }
-                else -> null
+                else -> autoFind(track, folderUri)?.let(::read)
             }
             text?.let { LrcParser.parse(it) }
+        }.getOrNull()
+    }
+
+    private fun read(u: Uri): String? = context.contentResolver.openInputStream(u)?.bufferedReader()?.use { it.readText().take(512_000) }
+
+    private fun candidates(track: Track): List<String> = listOfNotNull(
+        track.fileName?.substringBeforeLast('.'),
+        "${track.artist} - ${track.title}",
+        track.title,
+    ).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+    fun autoFind(track: Track, folderUri: String?): Uri? {
+        if (track.isDemo) return null
+        val names = candidates(track)
+        if (folderUri != null) {
+            val idx = index?.takeIf { it.first == folderUri }?.second ?: buildIndex(Uri.parse(folderUri)).also { index = folderUri to it }
+            names.firstNotNullOfOrNull { idx[it] }?.let { return it }
+        }
+        return mediaStoreSibling(track)
+    }
+
+    /** Walks the granted folder (three levels deep) for .lrc and .txt files. */
+    private fun buildIndex(tree: Uri): Map<String, Uri> {
+        val out = HashMap<String, Uri>()
+        fun walk(docId: String, depth: Int) {
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            context.contentResolver.query(children, arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+            ), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0); val name = c.getString(1) ?: continue; val mime = c.getString(2)
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { if (depth < 3) walk(id, depth + 1); continue }
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    if (ext == "lrc" || (ext == "txt" && !out.containsKey(name.substringBeforeLast('.').lowercase())))
+                        out[name.substringBeforeLast('.').lowercase()] = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                }
+            }
+        }
+        runCatching { walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0) }
+        return out
+    }
+
+    private fun mediaStoreSibling(track: Track): Uri? {
+        if (android.os.Build.VERSION.SDK_INT < 29 || track.folder.isEmpty()) return null
+        val base = track.fileName?.substringBeforeLast('.') ?: return null
+        val files = android.provider.MediaStore.Files.getContentUri(track.volume.ifEmpty { android.provider.MediaStore.VOLUME_EXTERNAL })
+        return runCatching {
+            context.contentResolver.query(
+                files, arrayOf(android.provider.MediaStore.Files.FileColumns._ID),
+                "${android.provider.MediaStore.Files.FileColumns.RELATIVE_PATH} = ? AND ${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} = ?",
+                arrayOf(track.folder, "$base.lrc"), null,
+            )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(files, c.getLong(0)) else null }
         }.getOrNull()
     }
 }

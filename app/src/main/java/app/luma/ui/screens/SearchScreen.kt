@@ -50,7 +50,7 @@ fun SearchScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    val results = remember(query, library) { search(library.allTracks, query) }
+    val results = remember(query, library) { search(library.allTracks, query, library.separators) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
@@ -79,7 +79,7 @@ fun SearchScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
             if (query.isBlank()) {
                 item { Text(stringResource(R.string.search_empty_hint), style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, modifier = Modifier.padding(20.dp)) }
-                val artists = artistsOf(library.browseTracks).take(8)
+                val artists = artistsOf(library.browseTracks, library.separators).take(8)
                 if (artists.isNotEmpty()) {
                     item { SectionHeader(stringResource(R.string.section_artists)) }
                     items(artists, key = { "ar-" + it.name }) { ar ->

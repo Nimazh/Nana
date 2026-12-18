@@ -176,9 +176,11 @@ private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>) {
+fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>, offsetMs: Int = 0, scale: Float = 1f) {
     val pos by position.collectAsStateWithLifecycle()
-    val idx = if (lyrics.synced) LrcParser.currentIndex(lyrics.lines, pos) else -1
+    // A positive offset shows each line later.
+    val idx = if (lyrics.synced) LrcParser.currentIndex(lyrics.lines, pos - offsetMs) else -1
+    val lineStyle = MaterialTheme.typography.titleMedium.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) }
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).padding(horizontal = 24.dp)) {
         Text(stringResource(R.string.lyrics_title), style = MaterialTheme.typography.titleLarge, color = Nana.Text, modifier = Modifier.semantics { heading() })
         Text(track.title + " · " + track.artist + if (!lyrics.synced) " · " + stringResource(R.string.lyrics_unsynced) else "",
@@ -188,7 +190,7 @@ fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>) {
         LaunchedEffect(idx) { if (idx > 1) state.animateScrollToItem(idx - 1) }
         LazyColumn(state = state, modifier = Modifier.weight(1f)) {
             itemsIndexed(lyrics.lines) { i, line ->
-                Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.titleMedium,
+                Text(line.text.ifBlank { "♪" }, style = lineStyle,
                     fontWeight = if (i == idx) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (!lyrics.synced) Nana.Text.copy(alpha = 0.85f) else if (i == idx) Nana.Text else Nana.Muted.copy(alpha = 0.6f),
                     modifier = Modifier.padding(vertical = 7.dp))
@@ -242,4 +244,37 @@ fun PlaylistPicker(playlists: List<Playlist>, onPick: (Playlist) -> Unit, onNew:
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Nana.Muted)) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** Sleep timer: minutes or end of the current song; shows what's set and lets the user turn it off. */
+@Composable
+fun SleepTimerContent(state: app.luma.playback.SleepState?, remainingMs: () -> Long?, onStart: (Int) -> Unit, onEndOfTrack: () -> Unit, onCancel: () -> Unit) {
+    var left by remember(state) { mutableStateOf(remainingMs()) }
+    LaunchedEffect(state) { while (state?.endsAtElapsed != null) { left = remainingMs(); kotlinx.coroutines.delay(1000) } }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+        Text(stringResource(R.string.sleep_title), style = MaterialTheme.typography.titleLarge, color = Nana.Text, modifier = Modifier.semantics { heading() })
+        if (state != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (state.endOfTrack) stringResource(R.string.sleep_end_of_track_on) else stringResource(R.string.sleep_active, formatTime(left ?: 0)),
+                    style = MaterialTheme.typography.titleMedium.merge(app.luma.ui.theme.Tabular), color = Nana.Accent,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                PillButton(stringResource(R.string.sleep_cancel), onCancel, primary = false)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        val choices = app.luma.playback.SleepTimer.Choices
+        choices.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { m ->
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(Nana.Raised2).clickable(role = Role.Button) { onStart(m) },
+                        contentAlignment = Alignment.Center) { Text(stringResource(R.string.sleep_minutes, m), style = MaterialTheme.typography.labelLarge, color = Nana.Text) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(Nana.Raised2).clickable(role = Role.Button, onClick = onEndOfTrack),
+            contentAlignment = Alignment.Center) { Text(stringResource(R.string.sleep_end_of_track), style = MaterialTheme.typography.labelLarge, color = Nana.Text) }
+    }
 }

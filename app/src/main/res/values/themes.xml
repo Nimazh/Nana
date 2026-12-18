@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <color name="luma_bg">#000000</color>
     <color name="luma_lime">#FF3B47</color>
     <style name="Theme.Luma" parent="android:Theme.Material.NoActionBar">
@@ -7,5 +7,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">@color/luma_lime</item>
+        <!-- Nana is already dark: stop OEM "force dark" from inverting it. -->
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>
 </resources>

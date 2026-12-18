@@ -47,7 +47,8 @@ class LibraryActions(
     val onOpenAppSettings: () -> Unit = {},
 )
 
-object LibraryChip { const val ALL = 0; const val ALBUMS = 1; const val ARTISTS = 2; const val PLAYLISTS = 3; const val LIKED = 4; const val DEMO = 5 }
+/** My Music sections. Every song, sortable, lives in the Tracks tab; My Music keeps the collections. */
+object LibraryChip { const val ALBUMS = 0; const val ARTISTS = 1; const val PLAYLISTS = 2; const val LIKED = 3; const val DEMO = 4 }
 
 @Composable
 fun MyMusicScreen(
@@ -65,15 +66,14 @@ fun MyMusicScreen(
     app.luma.perf.TraceRecompose("MyMusic.body")
     val showDemoChip = library.hasUserLibrary && library.demoTracks.isNotEmpty()
     val chips = buildList {
-        add(stringResource(R.string.chip_all)); add(stringResource(R.string.chip_albums)); add(stringResource(R.string.chip_artists))
+        add(stringResource(R.string.chip_albums)); add(stringResource(R.string.chip_artists))
         add(stringResource(R.string.chip_playlists)); add(stringResource(R.string.chip_liked))
         if (showDemoChip) add(stringResource(R.string.chip_demo))
     }
     val selected = chip.coerceIn(0, chips.lastIndex)
     val base = library.browseTracks
-    val songs = remember(base, sort) { sortTracks(base, sort) }
     val albums = remember(base) { albumsOf(base) }
-    val artists = remember(base) { artistsOf(base) }
+    val artists = remember(base, library.separators) { artistsOf(base, library.separators) }
     val noLibraryAtAll = !library.hasUserLibrary && library.demoTracks.isEmpty()
 
     Column(modifier.fillMaxSize().themedBackground()) {
@@ -88,7 +88,7 @@ fun MyMusicScreen(
                 item { LibraryAccessState(access, library, actions) }
                 return@LazyColumn
             }
-            if (library.browsingDemo && selected in listOf(LibraryChip.ALL, LibraryChip.ALBUMS, LibraryChip.ARTISTS)) {
+            if (library.browsingDemo && selected in listOf(LibraryChip.ALBUMS, LibraryChip.ARTISTS)) {
                 item(key = "demo-banner") {
                     InfoCard(
                         stringResource(R.string.demo_banner_title), stringResource(R.string.demo_banner_body), icon = Icons.Rounded.Info,
@@ -99,7 +99,6 @@ fun MyMusicScreen(
                 }
             }
             when (selected) {
-                LibraryChip.ALL -> songList(songs, player, actions)
                 LibraryChip.ALBUMS -> items(albums, key = { "a-" + it.key }) { album ->
                     AlbumRow(album, player, HomeActions(onOpenAlbum = actions.onOpenAlbum, onPlayList = actions.onPlayList, onTogglePlay = actions.onTogglePlay))
                 }
@@ -125,7 +124,7 @@ fun MyMusicScreen(
                 }
                 LibraryChip.LIKED -> if (library.likedTracks.isEmpty()) item {
                     StateMessage(Icons.Rounded.FavoriteBorder, stringResource(R.string.liked_empty_title), stringResource(R.string.liked_empty_body))
-                } else songList(library.likedTracks, player, actions)
+                } else songList(sortTracks(library.likedTracks, sort), player, actions)
                 LibraryChip.DEMO -> songList(sortTracks(library.demoTracks, sort), player, actions)
             }
         }

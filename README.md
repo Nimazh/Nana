@@ -148,3 +148,12 @@ interacting, hidden Performance overlay. Details in DESIGN.md.
 
 Report frameDurationCpuMs P50/P90/P95/P99 and frameOverrunMs per journey, the share of frames over 8.3 ms (120 Hz)
 and 16.7 ms (60 Hz), and timeToInitialDisplayMs. Without a computer, use the Performance overlay instead.
+
+
+## 0.6.0
+
+Complete Settings (Playback, Sound and equalizer, Library, Lyrics, Appearance, Lock screen and notification, Backup and
+data, Diagnostics, About), a Tracks tab with 11 sorts and a fast scroller, and a soft artwork gradient behind Now Playing.
+Room schema v2 with a migration from v1. Details and the SamsungMusicPort checklist mapping are in DESIGN.md.
+
+New device journey: `tracksScroll2000` (FrameTimingMetric, 2,000 synthetic tracks, glass on/off).

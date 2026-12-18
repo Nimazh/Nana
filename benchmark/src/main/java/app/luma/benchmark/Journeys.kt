@@ -10,11 +10,11 @@ const val PACKAGE = "app.luma"
 private const val WAIT = 5_000L
 
 /** Starts Nana on the demo library with the requested glass mode. */
-fun MacrobenchmarkScope.launch(glass: Boolean) {
+fun MacrobenchmarkScope.launch(glass: Boolean, tracks: Int = 320) {
     startActivityAndWait { i: Intent ->
         i.putExtra("nana.glass", if (glass) "on" else "off")
         i.putExtra("nana.skipOnboarding", true)
-        i.putExtra("nana.syntheticTracks", 320)
+        i.putExtra("nana.syntheticTracks", tracks)
     }
     device.wait(Until.hasObject(By.desc("Home")), WAIT)
 }
@@ -28,8 +28,10 @@ fun MacrobenchmarkScope.ensurePlaying() {
     device.waitForIdle()
 }
 
+/** Every song lives in the Tracks tab since 0.6.0. */
 fun MacrobenchmarkScope.openLibrary() {
-    device.findObject(By.desc("My Music"))?.click()
+    device.findObject(By.desc("Tracks"))?.click()
+    device.wait(Until.hasObject(By.text("Play all")), WAIT)
     device.waitForIdle()
 }
 

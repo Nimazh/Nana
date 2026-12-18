@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 
 enum class Tab(val icon: ImageVector, val label: Int) {
     HOME(Icons.Rounded.Home, R.string.nav_home),
+    TRACKS(Icons.Rounded.MusicNote, R.string.nav_tracks),
     LIBRARY(Icons.Rounded.LibraryMusic, R.string.nav_library),
     SEARCH(Icons.Rounded.Search, R.string.nav_search),
     SETTINGS(Icons.Rounded.Settings, R.string.nav_settings),

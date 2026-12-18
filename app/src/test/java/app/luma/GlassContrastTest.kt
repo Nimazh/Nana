@@ -98,12 +98,4 @@ class GlassContrastTest {
             assertTrue("$mode text", text >= 4.5); assertTrue("$mode secondary", sec >= 4.5); assertTrue("$mode accent icon", icon >= 3.0)
         }
     }
-
-    @Test fun artworkTintKeepsTextLegible() {
-        val bg = NanaPalette.Default.bg
-        listOf(Color.White, Color.Red, Color.Yellow, Color(0xFF00FFAA), Color(0xFF3355FF), Color(0xFFFF66CC)).forEach { cover ->
-            val t = artworkTint(bg, cover)
-            assertTrue("tint of $cover too bright", contrast(Color.White, t) >= 12.0 && contrast(Color(0xFFA7A7A7), t) >= 6.0)
-        }
-    }
 }

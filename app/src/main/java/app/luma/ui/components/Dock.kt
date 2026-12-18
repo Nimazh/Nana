@@ -256,7 +256,7 @@ private fun DrawScope.lens(size: Size, topLeft: Offset = Offset.Zero) {
     drawRoundRect(Color.White.copy(alpha = 0.16f), topLeft, size, CornerRadius(rad, rad), style = Stroke(1.dp.toPx()))
 }
 
-private val CapsuleTabs = listOf(Tab.HOME, Tab.LIBRARY, Tab.SETTINGS)
+private val CapsuleTabs = listOf(Tab.HOME, Tab.TRACKS, Tab.LIBRARY, Tab.SETTINGS)
 
 /**
  * Home, My Music and Settings on one capsule. Expanded: icon over a one-word label, lens behind the selection.

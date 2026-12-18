@@ -26,6 +26,15 @@ data class Track(
     val accent: Long? = null,
     val lyricsAsset: String? = null,
     val lyricsUri: String? = null,
+    /** File name as stored (e.g. "Song.mp3"); used for the File name sort and matching a same-named .lrc. */
+    val fileName: String? = null,
+    /** Folder relative to its storage volume, e.g. "Music/Albums/" (MediaStore RELATIVE_PATH). Empty if unknown. */
+    val folder: String = "",
+    /** MediaStore volume name, e.g. "external_primary" or an SD card id. Empty for imported and demo tracks. */
+    val volume: String = "",
+    val year: Int = 0,
+    val trackNumber: Int = 0,
+    val dateModified: Long = 0,
 ) {
     val isDemo: Boolean get() = source == TrackSource.DEMO
 }
@@ -57,9 +66,13 @@ fun albumsOf(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumKey }.
     Album(key, ts.first().album, if (artists.size == 1) artists[0] else ts.first().artist, ts, ts.firstNotNullOfOrNull { it.art })
 }.sortedBy { it.title.lowercase() }
 
-fun artistsOf(tracks: List<Track>): List<Artist> = tracks.groupBy { it.artist }.map { (name, ts) ->
-    Artist(name, ts, ts.map { it.albumKey }.distinct().size, ts.firstNotNullOfOrNull { it.art })
-}.sortedBy { it.name.lowercase() }
+/** Artists, with multi-artist credits split by the user's separators (a track then appears under each artist). */
+fun artistsOf(tracks: List<Track>, separators: Set<String> = emptySet()): List<Artist> {
+    val groups = LinkedHashMap<String, MutableList<Track>>()
+    for (t in tracks) for (name in splitArtists(t.artist, separators)) groups.getOrPut(name) { mutableListOf() } += t
+    return groups.map { (name, ts) -> Artist(name, ts, ts.map { it.albumKey }.distinct().size, ts.firstNotNullOfOrNull { it.art }) }
+        .sortedBy { it.name.lowercase() }
+}
 
 fun sortTracks(tracks: List<Track>, order: SortOrder): List<Track> = when (order) {
     SortOrder.TITLE -> tracks.sortedBy { it.title.lowercase() }
@@ -76,14 +89,14 @@ data class SearchResults(val tracks: List<Track>, val albums: List<Album>, val a
     val isEmpty: Boolean get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty()
 }
 
-fun search(all: List<Track>, query: String): SearchResults {
+fun search(all: List<Track>, query: String, separators: Set<String> = emptySet()): SearchResults {
     val q = normalizeForSearch(query)
     if (q.isEmpty()) return SearchResults(emptyList(), emptyList(), emptyList())
     fun hit(s: String) = normalizeForSearch(s).contains(q)
     return SearchResults(
         tracks = all.filter { hit(it.title) || hit(it.artist) || hit(it.album) }.take(40),
         albums = albumsOf(all).filter { hit(it.title) || hit(it.artist) }.take(20),
-        artists = artistsOf(all).filter { hit(it.name) }.take(20),
+        artists = artistsOf(all, separators).filter { hit(it.name) }.take(20),
     )
 }
 
@@ -94,6 +107,13 @@ data class LibraryState(
     val likedIds: List<String> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val stats: Map<String, PlayStat> = emptyMap(),
+    /** Separators used to split multi-artist credits (Settings > Library). */
+    val separators: Set<String> = emptySet(),
+    /** Device folders and storage volumes with their song counts, before the user's exclusions are applied. */
+    val folders: Map<String, Int> = emptyMap(),
+    val volumes: Map<String, Int> = emptyMap(),
+    /** Device songs hidden by folder, volume or minimum-length filters. */
+    val hiddenCount: Int = 0,
 ) {
     val hasUserLibrary: Boolean get() = userTracks.isNotEmpty()
     /** With no music of their own, the user browses the demo library, always labelled as such. */

@@ -53,6 +53,15 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
     suspend fun setPlaylistOrder(id: Long, ids: List<String>) = dao.setPlaylistTracks(id, ids, now())
 
     suspend fun recordPlay(id: String) = dao.recordPlay(id, now())
+    suspend fun clearPlayHistory() = dao.clearStats()
+
+    // ---- backup ----
+    suspend fun likesForBackup(): List<String> = dao.allLikes().sortedBy { it.likedAt }.map { it.trackId }
+    suspend fun playlistsForBackup(): List<Pair<String, List<String>>> =
+        dao.allPlaylists().sortedBy { it.createdAt }.map { it.name to dao.playlistTrackIds(it.id) }
+    suspend fun tracksForMatching(): List<Track> = dao.allTracks().map { it.toTrack(null) } + demoTracks
+    suspend fun setLiked(id: String) { if (dao.likeCount(id) == 0) dao.like(LikeEntity(id, now())) }
+    suspend fun playlistNames(): Set<String> = dao.allPlaylists().map { it.name }.toSet()
 
     suspend fun saveQueue(ids: List<String>, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
         dao.saveQueue(ids.mapIndexed { i, t -> QueueItemEntity(i, t) }, PlaybackStateEntity(0, index, positionMs, shuffle, repeatMode, now()))
@@ -87,4 +96,5 @@ fun TrackEntity.toTrack(lyricsUri: String?): Track = Track(
     durationMs = durationMs,
     source = if (source == "device") TrackSource.DEVICE else TrackSource.IMPORTED,
     dateAdded = dateAdded, art = Art.Audio(uri), lyricsUri = lyricsUri,
+    fileName = displayName, folder = folder, volume = volume, year = year, trackNumber = trackNumber, dateModified = dateModified,
 )

@@ -13,12 +13,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 data class PlaybackNotice(val title: String, val skipped: Boolean, val at: Long = System.nanoTime())
 
 class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val db: LumaDatabase = Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db").build()
+    val db: LumaDatabase = Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db").addMigrations(app.luma.data.db.MIGRATION_1_2).build()
     val repository = LibraryRepository(context, db.dao())
     val prefs = PreferencesStore(context)
     val scanner = MediaStoreScanner(context)
@@ -27,6 +28,9 @@ class AppContainer(context: Context) {
     val player = PlayerConnection(context)
     /** Written by the playback service, read by the UI. Same process. */
     val playbackNotices = MutableStateFlow<PlaybackNotice?>(null)
+    /** Equalizer and bass boost; attached to the player's audio session by the playback service. */
+    val effects = app.luma.playback.AudioEffects()
+    val sleepTimer = app.luma.playback.SleepTimer()
 }
 
 class LumaApplication : Application(), ImageLoaderFactory {
@@ -35,7 +39,12 @@ class LumaApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        app.luma.diag.NanaLog.init(this)
         container = AppContainer(this)
+        // Diagnostics switches follow the saved settings without blocking startup.
+        container.appScope.launch {
+            container.prefs.flow.collect { app.luma.diag.NanaLog.crashEnabled = it.crashLog; app.luma.diag.NanaLog.debugEnabled = it.debugLog }
+        }
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)

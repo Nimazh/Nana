@@ -18,6 +18,19 @@ import app.luma.LumaApplication
 import app.luma.MainActivity
 import app.luma.PlaybackNotice
 import app.luma.R
+import app.luma.data.FocusMode
+import app.luma.data.NotificationAction
+import app.luma.data.Prefs
+import app.luma.diag.NanaLog
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Tracks
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.*
 import kotlinx.coroutines.guava.future
@@ -32,6 +45,12 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
+    private lateinit var fading: FadingPlayer
+    private var prefs: Prefs = Prefs()
+    private var likedIds: Set<String> = emptySet()
+    private var noisyPausedAt = 0L
+    private var gainTags: ReplayGain.Tags? = null
+    private val audioManager by lazy { getSystemService(android.media.AudioManager::class.java) }
     private val container get() = (application as LumaApplication).container
     private var restoring = true
     private var consecutiveErrors = 0
@@ -53,12 +72,16 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(listener)
+        fading = FadingPlayer(player)
+        container.effects.attach(player.audioSessionId)
+        // Lets system and third-party equalizers attach to Nana's audio session.
+        runCatching { sendBroadcast(AudioEffects.openIntent(player.audioSessionId, packageName)) }
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, fading)
             .setSessionActivity(open)
             .setCallback(SessionCallback())
             .build()
@@ -66,6 +89,10 @@ class PlaybackService : MediaSessionService() {
             DefaultMediaNotificationProvider.Builder(this).build().also { it.setSmallIcon(R.drawable.ic_stat_luma) }
         )
         scope.launch { restore() }
+        scope.launch { container.prefs.flow.collect { applyPrefs(it) } }
+        scope.launch { container.repository.likes.collect { likedIds = it.toHashSet(); updateButtons() } }
+        scope.launch { container.sleepTimer.state.collect { onSleepTimer(it) } }
+        audioManager?.registerAudioDeviceCallback(deviceCallback, null)
         scope.launch {
             while (isActive) {
                 delay(5_000)
@@ -86,6 +113,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         save()
+        audioManager?.unregisterAudioDeviceCallback(deviceCallback)
+        runCatching { sendBroadcast(AudioEffects.closeIntent(player.audioSessionId, packageName)) }
+        container.effects.release()
+        if (::fading.isInitialized) fading.cancelFades()
         session?.run {
             player.release()
             release()
@@ -161,7 +192,29 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { countedId = null }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { countedId = null; updateButtons() }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) { container.effects.attach(audioSessionId) }
+
+        /** ReplayGain tags arrive with the selected tracks of each item. */
+        override fun onTracksChanged(tracks: Tracks) {
+            gainTags = replayGainTags(tracks)
+            fading.gain = ReplayGain.factor(gainTags, prefs.playback.normalization)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                noisyPausedAt = android.os.SystemClock.elapsedRealtime()
+                NanaLog.d("audio", "paused: headphones disconnected")
+            }
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && container.sleepTimer.state.value?.endOfTrack == true) {
+                container.sleepTimer.cancel()
+                NanaLog.d("sleep", "paused at end of track")
+            }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = updateButtons()
+        override fun onRepeatModeChanged(repeatMode: Int) = updateButtons()
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) return
@@ -177,6 +230,7 @@ class PlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             val title = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: "This track"
             consecutiveErrors++
+            NanaLog.d("player", "error ${error.errorCodeName} on $title: ${error.message}")
             val canSkip = player.mediaItemCount > 1 && consecutiveErrors < player.mediaItemCount
             container.playbackNotices.value = PlaybackNotice(title, skipped = canSkip)
             if (canSkip) {
@@ -189,6 +243,28 @@ class PlaybackService : MediaSessionService() {
 
     @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
     private inner class SessionCallback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(CMD_LIKE).add(CMD_SHUFFLE).add(CMD_REPEAT).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setCustomLayout(buttons())
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: android.os.Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                CMD_LIKE.customAction -> player.currentMediaItem?.mediaId?.let { id -> container.appScope.launch { container.repository.toggleLike(id) } }
+                CMD_SHUFFLE.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                CMD_REPEAT.customAction -> player.repeatMode = when (player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -215,5 +291,105 @@ class PlaybackService : MediaSessionService() {
             val uri = item.requestMetadata.mediaUri ?: found[item.mediaId]?.uri?.let(Uri::parse)
             uri?.let { item.buildUpon().setUri(it).build() }
         }.toMutableList()
+    }
+
+    // ---- settings ----
+
+    private fun applyPrefs(p: Prefs) {
+        val old = prefs
+        prefs = p
+        val pb = p.playback
+        if (player.playbackParameters.speed != pb.speed || player.playbackParameters.pitch != pb.pitch)
+            player.playbackParameters = PlaybackParameters(pb.speed, pb.pitch)
+        if (player.skipSilenceEnabled != pb.skipSilence) player.skipSilenceEnabled = pb.skipSilence
+        player.setHandleAudioBecomingNoisy(pb.pauseOnDisconnect)
+        if (old.playback.focus != pb.focus || !focusApplied) {
+            // Media3 pauses (instead of ducking) for short interruptions when content is speech-like; that is the
+            // supported switch for "pause on short interruptions". Music otherwise ducks.
+            val type = if (pb.focus == FocusMode.PAUSE) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MUSIC
+            player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(type).build(), true)
+            focusApplied = true
+        }
+        fading.fadePlayPause = pb.fadePlayPause
+        fading.fadeSkip = pb.fadeSkip
+        fading.gain = ReplayGain.factor(gainTags, pb.normalization)
+        if (old.eq != p.eq || !eqApplied) { container.effects.apply(p.eq); eqApplied = true }
+        if (old.notificationActions != p.notificationActions) updateButtons()
+    }
+    private var focusApplied = false
+    private var eqApplied = false
+
+    @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+    private fun replayGainTags(tracks: Tracks): ReplayGain.Tags? {
+        val entries = ArrayList<Pair<String, String>>()
+        for (g in tracks.groups) for (i in 0 until g.length) {
+            val md = g.getTrackFormat(i).metadata ?: continue
+            for (j in 0 until md.length()) when (val e = md.get(j)) {
+                is TextInformationFrame -> e.description?.let { d -> entries += d to (e.values.firstOrNull() ?: "") }
+                is InternalFrame -> entries += e.description to e.text
+                is VorbisComment -> entries += e.key to e.value
+            }
+        }
+        return if (entries.isEmpty()) null else ReplayGain.parse(entries)
+    }
+
+    // ---- sleep timer ----
+
+    private var sleepJob: Job? = null
+    private fun onSleepTimer(s: SleepState?) {
+        sleepJob?.cancel()
+        player.pauseAtEndOfMediaItems = s?.endOfTrack == true
+        val end = s?.endsAtElapsed ?: return
+        sleepJob = scope.launch {
+            delay((end - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            NanaLog.d("sleep", "timer finished")
+            fading.fadeOutAndPause()
+            container.sleepTimer.cancel()
+        }
+    }
+
+    // ---- Bluetooth: resume after a reconnect (only after a pause caused by the disconnect, within 30 min) ----
+
+    private val deviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+            if (!prefs.playback.resumeOnBluetooth || noisyPausedAt == 0L) return
+            val bt = added.any { it.isSink && it.type in BT_TYPES }
+            val recent = android.os.SystemClock.elapsedRealtime() - noisyPausedAt < 30 * 60_000L
+            if (bt && recent && !player.playWhenReady && player.mediaItemCount > 0) {
+                NanaLog.d("audio", "resuming: Bluetooth reconnected")
+                noisyPausedAt = 0L
+                fading.play()
+            }
+        }
+    }
+
+    // ---- notification and lock-screen buttons ----
+
+    private fun buttons(): List<CommandButton> = prefs.notificationActions.sortedBy { it.ordinal }.map { a ->
+        when (a) {
+            NotificationAction.LIKE -> {
+                val liked = player.currentMediaItem?.mediaId in likedIds
+                CommandButton.Builder().setSessionCommand(CMD_LIKE)
+                    .setIconResId(if (liked) R.drawable.ic_notif_favorite else R.drawable.ic_notif_favorite_border)
+                    .setDisplayName(getString(if (liked) R.string.cd_unlike else R.string.cd_like)).build()
+            }
+            NotificationAction.SHUFFLE -> CommandButton.Builder().setSessionCommand(CMD_SHUFFLE)
+                .setIconResId(if (player.shuffleModeEnabled) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle)
+                .setDisplayName(getString(R.string.cd_shuffle)).build()
+            NotificationAction.REPEAT -> CommandButton.Builder().setSessionCommand(CMD_REPEAT)
+                .setIconResId(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> R.drawable.ic_notif_repeat_one; Player.REPEAT_MODE_ALL -> R.drawable.ic_notif_repeat_on; else -> R.drawable.ic_notif_repeat })
+                .setDisplayName(getString(R.string.cd_repeat)).build()
+        }
+    }
+
+    private fun updateButtons() { if (::player.isInitialized) session?.setCustomLayout(buttons()) }
+
+    companion object {
+        val CMD_LIKE = SessionCommand("app.luma.LIKE", android.os.Bundle.EMPTY)
+        val CMD_SHUFFLE = SessionCommand("app.luma.SHUFFLE", android.os.Bundle.EMPTY)
+        val CMD_REPEAT = SessionCommand("app.luma.REPEAT", android.os.Bundle.EMPTY)
+        private val BT_TYPES = setOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */, 30 /* BLE_BROADCAST */,
+        )
     }
 }

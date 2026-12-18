@@ -60,13 +60,14 @@ data class NanaPalette(
     val choice: ThemeChoice,
 ) {
     companion object {
-        fun from(choice: ThemeChoice = ThemeChoice()): NanaPalette {
+        /** [override] is a Material You seed (Android 12+); when set it replaces the chosen accent, still made legible. */
+        fun from(choice: ThemeChoice = ThemeChoice(), override: Color? = null): NanaPalette {
             val black = choice.background == BackgroundStyle.BLACK
             val bg = if (black) Color(0xFF000000) else Color(0xFF121212)
             val raised = if (black) Color(0xFF121212) else Color(0xFF1E1E1E)
             val raised2 = if (black) Color(0xFF1F1F1F) else Color(0xFF2A2A2A)
             val sheet = if (black) Color(0xFF1A1A1A) else Color(0xFF242424)
-            val seed = choice.accent.seed ?: hsl(choice.customHue, 0.88f, 0.60f)
+            val seed = override ?: choice.accent.seed ?: hsl(choice.customHue, 0.88f, 0.60f)
             // Accent text and icons sit on bg, raised surfaces and chips; meet 4.5:1 on the lightest of them.
             val accent = legible(seed, raised2, 4.5)
             return NanaPalette(
@@ -146,15 +147,4 @@ fun legible(color: Color, surface: Color, target: Double = 4.5): Color {
         if (contrast(c, surface) >= target) return c
     }
     return if (lighten) Color.White else Color.Black
-}
-
-/** Very subtle, static background tint from a cover: darkened and desaturated so text keeps full contrast. */
-fun artworkTint(bg: Color, cover: Color): Color {
-    val (h, s, _) = toHsl(cover).let { Triple(it[0], it[1], it[2]) }
-    val dim = hsl(h, (s * 0.55f).coerceAtMost(0.45f), 0.16f)
-    return Color(
-        red = bg.red + (dim.red - bg.red) * 0.55f,
-        green = bg.green + (dim.green - bg.green) * 0.55f,
-        blue = bg.blue + (dim.blue - bg.blue) * 0.55f,
-    )
 }
