@@ -1,4 +1,4 @@
-# Nana (formerly Luma)
+# Nana
 
 A native Android music player (renamed from Luma in 0.2.0; application id `app.luma`, database `luma.db` and
 preferences `luma_prefs` are unchanged so a build signed with the original key can update 0.1.0 in place): Kotlin, Jetpack Compose (Material 3 foundations, custom styling), Media3 ExoPlayer +
