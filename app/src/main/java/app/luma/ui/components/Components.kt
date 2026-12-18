@@ -34,6 +34,9 @@ import app.luma.data.Art
 import app.luma.playback.PlayerUiState
 import app.luma.ui.theme.Nana
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeChild
@@ -116,6 +119,9 @@ fun Artwork(
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 20.dp,
     contentDescription: String? = null,
+    /** Rendered size when it is fixed (list rows, mini-player). Lets Coil decode at that size and answer from the
+     *  memory cache without first waiting for layout constraints, so recycled rows don't pop in a frame late. */
+    sizeHint: Dp? = null,
 ) {
     // The fallback gradient is a plain background (no extra composables per row); the note glyph is only
     // composed when there is no usable cover, so a missing or unreadable cover still has a deliberate face.
@@ -124,7 +130,12 @@ fun Artwork(
     Box(modifier.clip(shape).background(brush), contentAlignment = Alignment.Center) {
         if (art != null) {
             // Coil decodes off the main thread at the rendered slot size (from layout constraints) and caches it.
-            AsyncImage(model = artModel(art), contentDescription = contentDescription, modifier = Modifier.fillMaxSize(),
+            val ctx = LocalContext.current
+            val px = sizeHint?.let { with(LocalDensity.current) { it.roundToPx() } }
+            val model = remember(art, px) {
+                if (px == null) artModel(art) else ImageRequest.Builder(ctx).data(artModel(art)).size(px).build()
+            }
+            AsyncImage(model = model, contentDescription = contentDescription, modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop, onError = { failed = true })
         }
         if (failed) Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(iconSize))
@@ -250,15 +261,14 @@ fun ChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
 
 // ---------- rows ----------
 
+/** Plain "Demo" label: honest about sample content without adding a decorative badge. */
 @Composable
 fun DemoTag(modifier: Modifier = Modifier, dark: Boolean = false) {
     Text(
         stringResource(R.string.demo_tag),
-        style = MaterialTheme.typography.labelSmall,
-        color = if (dark) Nana.Ink else Nana.Muted,
-        modifier = modifier
-            .border(1.dp, if (dark) Nana.Ink.copy(alpha = 0.35f) else Nana.Muted.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (dark) Nana.Ink.copy(alpha = 0.7f) else Nana.Muted,
+        modifier = modifier,
     )
 }
 
@@ -288,7 +298,7 @@ fun MediaRow(
             .heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(art, artSeed, Modifier.size(50.dp), artShape)
+        Artwork(art, artSeed, Modifier.size(50.dp), artShape, sizeHint = 50.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (current) {
@@ -305,14 +315,10 @@ fun MediaRow(
             }
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (demo) {
-                    DemoTag()
-                    Spacer(Modifier.width(6.dp))
-                }
                 val prefix = when (nowState) {
                     NowState.Playing -> stringResource(R.string.playing_label) + " · "
                     NowState.Paused -> stringResource(R.string.paused_label) + " · "
-                    NowState.None -> ""
+                    NowState.None -> if (demo) stringResource(R.string.demo_tag) + " · " else ""
                 }
                 Text(
                     prefix + subtitle,

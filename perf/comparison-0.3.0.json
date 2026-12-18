@@ -1,0 +1,101 @@
+{
+ "startCommit": "56c577dc93ed0c07fe7e8764bde968ea86617460",
+ "environment": "Robolectric on JVM in the sandbox, no device. Structural counters only; not frame timing.",
+ "libraryScrollRuns_msPerJump_cpuMsPerJump": {
+  "base": [
+   [
+    107,
+    105
+   ],
+   [
+    110,
+    108
+   ],
+   [
+    126,
+    122
+   ]
+  ],
+  "cand": [
+   [
+    122,
+    114
+   ],
+   [
+    107,
+    104
+   ],
+   [
+    125,
+    120
+   ]
+  ]
+ },
+ "baseline": {
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 28,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 2,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 2686,
+   "jvmMsPerJump": 107,
+   "mainThreadCpuMsPerJump": 105,
+   "rowCompositions": 325
+  }
+ },
+ "candidate": {
+  "accent": {
+   "opens": 5,
+   "paletteComputations": 1
+  },
+  "rowsOnPlayerChange": {
+   "rowsRecomposedOnSkip": 2,
+   "rowsRecomposedOnPause": 1,
+   "rowsRecomposedOnUnrelatedEvent": 0
+  },
+  "scrubbing": {
+   "pointerMoves": 30,
+   "seeksDuringDrag": 0,
+   "seeksTotal": 1,
+   "screenBodyRecompositions": 0,
+   "seekSectionRecompositions": 28,
+   "thumbSnappedBackAfterRelease": false
+  },
+  "positionTicks": {
+   "ticks": 40,
+   "screenBody": 0,
+   "lyrics": 2,
+   "seek": 11
+  },
+  "libraryScroll": {
+   "rows": 400,
+   "jumps": 25,
+   "jvmMsTotal": 3061,
+   "jvmMsPerJump": 122,
+   "mainThreadCpuMsPerJump": 114,
+   "rowCompositions": 325
+  }
+ },
+ "conclusion": "Recomposition, seek and queue counters unchanged. Library-scroll JVM time varies 107-126 ms/jump between identical runs on both builds; no measurable difference. The earlier 68-76 vs 96-100 ms regression is within this machine noise band and comes from Coil plumbing that only a device benchmark can judge."
+}

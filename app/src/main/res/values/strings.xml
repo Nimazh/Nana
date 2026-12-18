@@ -28,7 +28,7 @@
     <string name="feature_repeat_body">The songs you keep coming back to.</string>
     <string name="feature_rediscover">Rediscover</string>
     <string name="feature_rediscover_body">Songs you liked but haven\'t played in a while.</string>
-    <string name="demo_tag">DEMO</string>
+    <string name="demo_tag">Demo</string>
     <string name="cd_play_collection">Play %1$s</string>
     <string name="cd_shuffle_collection">Shuffle %1$s</string>
     <string name="section_albums">Albums</string>

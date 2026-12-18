@@ -259,9 +259,8 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
             Box(Modifier.matchParentSize()) {
                 Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.46f)) {
                     Artwork(f.art, f.kind.name, Modifier.fillMaxSize(), RectangleShape)
-                    // Violet treatment where the artwork meets the wash; the art itself stays sharp.
+                    // Soft edge where the artwork meets the wash; the artwork keeps its own colours.
                     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to to, 0.34f to to.copy(alpha = 0f))))
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Nana.Violet.copy(alpha = 0.28f))))
                 }
             }
         }
@@ -270,7 +269,6 @@ private fun FeatureCard(f: Feature, a: HomeActions) {
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                if (f.demo) { DemoTag(dark = true); Spacer(Modifier.height(8.dp)) }
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Ink, maxLines = 2)
                 Spacer(Modifier.height(4.dp))
                 Text(body, style = MaterialTheme.typography.bodySmall, color = Nana.Ink.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)

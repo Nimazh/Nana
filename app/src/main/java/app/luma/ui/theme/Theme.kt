@@ -32,6 +32,8 @@ object Nana {
     val GlassTint = Color(0xCC182550)
     /** Secondary text on glass: lighter than Muted so it stays readable even over a white cover. */
     val GlassSecondary = Color(0xFFD3DAEC)
+    /** Hairline between the mini-player and tab rows inside the dock. */
+    val DockDivider = Color(0x1AF4F7FF)
 }
 
 val Jakarta = FontFamily(

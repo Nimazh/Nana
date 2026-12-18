@@ -106,3 +106,15 @@ app/src/test/java/app/luma/  unit, Room, playback-service, smoke and screenshot 
 `./gradlew testDebugUnitTest --tests app.luma.PerfHarnessTest --tests app.luma.PlaybackPerfTest -Dperf.label=NAME`
 writes `app/build/perf/NAME*.json`. The baseline and comparison are in `perf/`. These numbers come from Robolectric
 on the JVM. They compare the structure of the two builds; they are not device frame timings.
+
+## Device benchmarks (0.3.0)
+
+Connect a physical phone (USB debugging on), load a large local library (300+ tracks) for the scroll journey, then:
+
+```
+./gradlew :benchmark:connectedBenchmarkAndroidTest      # startup, scrolling, Now Playing, scrub/skip/queue; glass on and off
+./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.luma.benchmark.BaselineProfileGenerator
+```
+
+Results and Perfetto traces: `benchmark/build/outputs/connected_android_test_additional_output/`. Compare runs only on
+the same device, refresh rate, dataset and build. Frame budget: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz.

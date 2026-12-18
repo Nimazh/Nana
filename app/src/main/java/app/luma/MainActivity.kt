@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        benchmarkSetup(intent)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.prefs.filterNotNull().collect { vm.setAccess(computeAccess(it.permissionAsked)) }
@@ -53,6 +54,19 @@ class MainActivity : ComponentActivity() {
             },
         )
         setContent { NanaTheme { LumaRoot(vm, actions) } }
+    }
+
+    /**
+     * Benchmark builds only: `nana.glass` (on/off) sets the glass preference and `nana.skipOnboarding` opens the demo
+     * library, so Macrobenchmark can compare both rendering paths on identical journeys. No effect in debug/release.
+     */
+    private fun benchmarkSetup(i: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "benchmark" || i == null) return
+        val prefs = (application as LumaApplication).container.prefs
+        lifecycleScope.launch {
+            i.getStringExtra("nana.glass")?.let { prefs.setGlassBlur(it == "on") }
+            if (i.getBooleanExtra("nana.skipOnboarding", false)) prefs.finishOnboarding(permissionAsked = false)
+        }
     }
 
     override fun onStart() {
