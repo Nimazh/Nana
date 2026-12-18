@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -49,7 +50,7 @@ fun chromeReserve(hasMini: Boolean) = dockReserve(hasMini) + DockBottom + 16.dp
 
 /**
  * The bottom accessory: cover, title, artist and play/pause on its own glass capsule. When the bar minimizes it moves
- * inline and keeps only the cover and play/pause; the text fades with the dock's progress (draw phase only).
+ * inline and keeps the cover, the title and play/pause; only the artist fades (layout and draw phase only).
  */
 @Composable
 fun MiniPlayer(
@@ -70,14 +71,28 @@ fun MiniPlayer(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(track.art, track.id, coverModifier.size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-                .graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
-        ) {
-            Text(track.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The title always stays visible. As the bar minimizes only the artist fades out, and the title slides to the
+        // vertical centre. Both read the dock progress in layout/draw only, so the animation never recomposes this.
+        Layout(
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            content = {
+                Text(track.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
+                )
+            },
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val title = measurables[0].measure(loose)
+            val artist = measurables[1].measure(loose)
+            val height = title.height + artist.height
+            layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                val p = progress().coerceIn(0f, 1f)
+                val y = (artist.height / 2f * p).toInt()
+                title.placeRelative(0, y)
+                artist.placeRelative(0, title.height + y)
+            }
         }
         IconButtonPlain(
             icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
