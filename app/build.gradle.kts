@@ -39,7 +39,10 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.maxHeapSize = "1536m" }
+            all {
+                it.maxHeapSize = "1536m"
+                it.systemProperty("perf.label", System.getProperty("perf.label") ?: "run")
+            }
         }
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }

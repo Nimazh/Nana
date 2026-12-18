@@ -54,8 +54,11 @@ fun rememberAccent(track: Track?): Color {
         if (track == null || preset != null) return@LaunchedEffect
         val art = track.art ?: return@LaunchedEffect
         val result = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(artModel(art)).size(96).allowHardware(false).build())
-        val bmp = (result.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val bmp = (result.drawable as? BitmapDrawable)?.bitmap
+        if (app.luma.perf.PerfTrace.enabled) println("ACCENT-DEBUG result=" + result::class.simpleName + " drawable=" + result.drawable)
+        if (bmp == null) return@LaunchedEffect
         color = withContext(Dispatchers.Default) { Color(Palette.from(bmp).generate().getDominantColor(fallback.toArgb())) }
+        app.luma.perf.PerfTrace.hit("accent.compute")
     }
     return color
 }

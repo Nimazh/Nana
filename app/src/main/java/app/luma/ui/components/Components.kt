@@ -252,6 +252,7 @@ fun MediaRow(
     nowState: NowState = NowState.None,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    app.luma.perf.TraceRecompose("MediaRow")
     val current = nowState != NowState.None
     Row(
         modifier

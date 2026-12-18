@@ -71,6 +71,7 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
 ) {
+    app.luma.perf.TraceRecompose("NowPlaying.body")
     BoxWithConstraints(modifier.fillMaxSize().background(Luma.Bg)) {
         val coverSize = min(min(maxWidth * 0.68f, 320.dp), maxHeight * 0.38f)
         Backdrop(track, accent)
@@ -155,6 +156,7 @@ private fun Backdrop(track: Track, accent: Color) {
 @Composable
 private fun LyricsPreview(lyrics: Lyrics, position: StateFlow<Long>) {
     val muted = Luma.Muted.copy(alpha = 0.62f)
+    app.luma.perf.TraceRecompose("Lyrics")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (lyrics.synced) {
             val pos by position.collectAsStateWithLifecycle()
@@ -186,6 +188,7 @@ private fun LyricsPreview(lyrics: Lyrics, position: StateFlow<Long>) {
 @Composable
 private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit) {
     val pos by position.collectAsStateWithLifecycle()
+    app.luma.perf.TraceRecompose("Seek")
     var drag by remember { mutableStateOf<Float?>(null) }
     val frac = drag ?: if (durationMs > 0) (pos.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val shown = (frac * durationMs).toLong()
