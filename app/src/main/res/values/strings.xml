@@ -430,4 +430,15 @@
     <string name="notif_repeat">Repeat</string>
     <string name="grp_colors">Colors</string>
     <string name="grp_backgrounds">Backgrounds</string>
+    <string name="widget_name">Nana</string>
+    <string name="widget_description">What\'s playing, on a record. Tap the record for the cover.</string>
+    <string name="widget_not_playing">Not playing</string>
+    <string name="widget_tap_to_open">Tap to open Nana</string>
+    <string name="widget_cant_play">Can\'t play this file</string>
+    <string name="widget_description_format">%1$s by %2$s, %3$s, %4$s of %5$s</string>
+    <string name="widget_state_playing">playing</string>
+    <string name="widget_state_paused">paused</string>
+    <string name="widget_toggle_cover">Record. Tap to show the cover</string>
+    <string name="widget_show_record">Cover. Tap to show the record</string>
+    <string name="unknown_artist">Unknown artist</string>
 </resources>

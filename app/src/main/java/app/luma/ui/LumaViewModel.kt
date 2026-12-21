@@ -93,6 +93,11 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     var nowPlayingOpen by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
     var lyricsOpen by mutableStateOf(false)
+    /** Set by the widget: open Now Playing as soon as a track is loaded (the player may still be connecting). */
+    var pendingNowPlaying by mutableStateOf(false)
+        private set
+    fun requestNowPlaying() { pendingNowPlaying = true }
+    fun consumeNowPlayingRequest() { pendingNowPlaying = false }
     var actionTarget by mutableStateOf<ActionTarget?>(null)
     var pickerTrack by mutableStateOf<Track?>(null)
     /** Multi-select "Add to playlist" from the Tracks tab. */

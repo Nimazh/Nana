@@ -43,6 +43,7 @@ import kotlin.math.max
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var widgets: app.luma.widget.WidgetUpdater
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private lateinit var fading: FadingPlayer
@@ -72,6 +73,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(listener)
+        widgets = app.luma.widget.WidgetUpdater(this, scope) { id -> container.repository.findTracks(listOf(id)).firstOrNull() }
         fading = FadingPlayer(player)
         container.effects.attach(player.audioSessionId)
         // Lets system and third-party equalizers attach to Nana's audio session.
@@ -113,6 +115,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         save()
+        widgets.onStopped(player)
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { sendBroadcast(AudioEffects.closeIntent(player.audioSessionId, packageName)) }
         container.effects.release()
@@ -182,6 +185,11 @@ class PlaybackService : MediaSessionService() {
     private val listener = object : Player.Listener {
         override fun onEvents(p: Player, events: Player.Events) {
             val queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
+            // Home-screen widget: track change, play/pause, seek, queue change, metadata, errors. Throttled inside.
+            if (events.containsAny(
+                    Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_PLAYER_ERROR,
+                )) widgets.onPlayer(p)
             when {
                 // Pausing is when users leave: write immediately so the resume position is exact.
                 events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !p.isPlaying -> { if (queueChanged) queueDirty = true; save() }

@@ -176,3 +176,24 @@ faint corner glow. Colours are Animatables read only in `drawBehind`: a 400 ms c
 
 ## Schema
 Room v2 adds `dateModified, year, trackNumber, folder, volume` to `tracks` (MIGRATION_1_2, ALTER TABLE with defaults).
+
+
+# 0.7.0: home-screen widget
+
+Glance (`androidx.glance:glance-appwidget` 1.1.1, the stable line matching Compose 1.7 / AGP 8.6) renders a 2×2 record
+widget, a 4×2 wide layout with previous / play-pause / next, and a one-row layout (SizeMode.Responsive).
+
+- **Source of truth:** PlaybackService → `WidgetUpdater` on media-session events (track change, play/pause, seek, queue,
+  metadata, errors), throttled to one update per 300 ms, plus a progress refresh every 30 s only while playing and
+  only if a widget is placed. A final paused snapshot is written when the service stops. State lives in the widget's own
+  DataStore (`nana_widget`), never in `luma_prefs`; no Room change.
+- **Time:** a real `Chronometer` (AndroidRemoteViews) with base = elapsedRealtime − position, running only while
+  playing, so it ticks without widget updates. Snapshots taken before a reboot (elapsedRealtime restarted) show paused.
+- **Record:** one bitmap rendered off the main thread per artwork (≤ 360 px; circular crop, darker rim, faint grooves,
+  grey spindle hub, soft shadow), already cut by the top edge, cached in memory and as a PNG in cacheDir/widget.
+  Only one of record / full cover is attached at a time, keeping the RemoteViews well under the binder limit.
+- **Actions:** media-button broadcasts to Media3's MediaButtonReceiver (works with Nana closed; playback resumption
+  after reboot via the existing onPlaybackResumption); record tap toggles Cover view (per widget id, persisted);
+  text tap opens Now Playing (singleTop, one task).
+- **Previews:** static previewImage (a render of the real widget), previewLayout on Android 12+, and a generated
+  preview on Android 15+ via AppWidgetManager.setWidgetPreview with GlanceRemoteViews (once per app version).

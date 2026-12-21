@@ -65,6 +65,21 @@ class MainActivity : ComponentActivity() {
             openSystemEq = { session -> runCatching { systemEqLauncher.launch(app.luma.playback.AudioEffects.panelIntent(session, packageName)) } },
         )
         setContent { LumaRoot(vm, actions) }
+        handleWidgetIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    /** The home-screen widget opens Nana on Now Playing (single task, singleTop). */
+    private fun handleWidgetIntent(i: Intent?) {
+        if (i?.getBooleanExtra(app.luma.widget.WidgetIntents.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+            i.removeExtra(app.luma.widget.WidgetIntents.EXTRA_OPEN_NOW_PLAYING)
+            vm.requestNowPlaying()
+        }
     }
 
     /**

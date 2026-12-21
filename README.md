@@ -157,3 +157,8 @@ data, Diagnostics, About), a Tracks tab with 11 sorts and a fast scroller, and a
 Room schema v2 with a migration from v1. Details and the SamsungMusicPort checklist mapping are in DESIGN.md.
 
 New device journey: `tracksScroll2000` (FrameTimingMetric, 2,000 synthetic tracks, glass on/off).
+
+
+## 0.7.0
+
+Home-screen widget (Glance): a record with the cover, artist, title, a short progress line and a Chronometer that ticks without updates; tap the record for Cover view; 4×2 adds previous / play-pause / next; one-row layout at 2×1 and 3×1. Details in DESIGN.md.

@@ -151,6 +151,12 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
     LaunchedEffect(route) { dockState.expand() }
     val current = vm.currentTrack(lib, player)
     val hasTrack = current != null && player.queue.isNotEmpty()
+    // Widget → Now Playing: wait until a track is loaded; give up quietly after 10 s if nothing comes.
+    LaunchedEffect(vm.pendingNowPlaying, hasTrack) {
+        if (!vm.pendingNowPlaying) return@LaunchedEffect
+        if (hasTrack) { vm.nowPlayingOpen = true; vm.consumeNowPlayingRequest() }
+        else { kotlinx.coroutines.delay(10_000); vm.consumeNowPlayingRequest() }
+    }
     // True once Now Playing has fully covered the app: the screens below stop drawing (no overdraw, no blur pass).
     val covered = remember { mutableStateOf(false) }
 
