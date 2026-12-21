@@ -246,6 +246,6 @@ time; at speeds ≠ 1× the time is refreshed each second instead.
 - **Track swipes** (`ui/components/TrackSwipe.kt`): Now Playing cover and mini-player; draw-phase offset; neighbours from
   Media3 (`previousMediaItemIndex`/`nextMediaItemIndex`); commit once at 25 % or a fling via `seekToNext/PreviousMediaItem`;
   the slide hands over when Media3 confirms the transition; stale gestures cancel.
-- **Tab pager** (`LumaRoot.Screens`): HorizontalPager over Home/Tracks/My Music/Settings, saveable state per tab, the dock
+- **Tab pager** (`NanaRoot.Screens`): HorizontalPager over Home/Tracks/My Music/Settings, saveable state per tab, the dock
   lens reads the pager position (`LocalTabPagerPosition`), taps and swipes meet in `selectTab`; paging is disabled behind
   Now Playing, sheets and dialogs; nested horizontal scrollers keep their gestures.

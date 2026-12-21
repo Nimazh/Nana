@@ -11,15 +11,15 @@ plugins {
 if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
 
 android {
-    namespace = "app.luma"
+    namespace = "app.Nana"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.luma"
+        applicationId = "app.Nana"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.9.0"
+        versionCode = 11
+        versionName = "0.9.1"
     }
 
     signingConfigs {

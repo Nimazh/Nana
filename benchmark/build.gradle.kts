@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.luma.benchmark"
+    namespace = "app.Nana.benchmark"
     compileSdk = 35
 
     defaultConfig {

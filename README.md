@@ -1,8 +1,12 @@
-# Nana (formerly Luma)
+# Nana
 
-A native Android music player (renamed from Luma in 0.2.0; application id `app.luma`, database `luma.db` and
-preferences `luma_prefs` are unchanged so a build signed with the original key can update 0.1.0 in place): Kotlin, Jetpack Compose (Material 3 foundations, custom styling), Media3 ExoPlayer +
-MediaSessionService, Room and DataStore. Offline only: no accounts, streaming, ads, analytics or backend.
+Nana is a native Android music player built with Kotlin, Jetpack Compose, Media3, Room and DataStore. Playback and personal profiles work offline. Google sign-in is optional; see [setup](docs/FIREBASE_SETUP.md).
+
+## 0.9.1: Android identity
+
+The Android application ID and namespace are both **`app.Nana`** (capital N). In Firebase, add an Android app with this exact ID and the nickname `Nana`. Do not edit a JSON file generated for a different Android app. Download the matching file after enabling Google sign-in.
+
+Android treats this as a separate installation from earlier builds. Keep the previous app until your data has been verified. In the old app, use **Settings > Backup and data > Export backup**. In the new app grant audio access, re-import any manually selected tracks and rescan, then choose **Import backup**. The JSON contains playlists, likes and supported settings, not audio, private profile images, sign-in sessions, playback history or permissions. Add the widgets again for this installation.
 
 ## Build and run
 
@@ -11,7 +15,7 @@ Requirements: JDK 17 and the Android SDK with platform 35 (Android Studio Ladybu
 ```bash
 ./gradlew assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest        # 40 JVM/Robolectric tests
+./gradlew testDebugUnitTest        # JVM/Robolectric tests
 ./gradlew recordRoborazziDebug     # screenshots -> app/build/outputs/roborazzi/
 ./gradlew assembleRelease          # R8-minified; signed with the debug key for local side-loading only
 ```
@@ -44,10 +48,10 @@ minSdk 26 (Android 8.0), targetSdk/compileSdk 35. Create `local.properties` with
 - The UI talks to it through one `MediaController` (`PlayerConnection`), so mini-player, Now Playing and the queue
   all show the same state.
 - Library: MediaStore (READ_MEDIA_AUDIO on 13+, READ_EXTERNAL_STORAGE up to 12) plus files picked with the system
-  document picker (persistable read permission; Luma stores the URI, never a copy).
+  document picker (persistable read permission; Nana stores the URI, never a copy).
 - Metadata: MediaStore columns or MediaMetadataRetriever; missing titles come from the filename. Artwork: embedded
   picture or MediaStore thumbnail through a Coil fetcher (memory-cached), else a neutral fallback.
-- Room: tracks Luma indexed, likes, playlists, saved queue + index + position + shuffle/repeat, play counts,
+- Room: tracks Nana indexed, likes, playlists, saved queue + index + position + shuffle/repeat, play counts,
   attached lyrics. DataStore: onboarding, permission-asked flag, demo toggle, name, reduce motion, glass blur, sort.
 - Cold start restores the last queue and position paused. Unreadable files are skipped with a notice so the queue
   doesn't stall.
@@ -65,13 +69,13 @@ Typeface: Plus Jakarta Sans, SIL Open Font License 1.1 (`FONT-LICENSE-OFL.txt`).
 ## Project layout
 
 ```
-app/src/main/java/app/luma/
-  LumaApplication.kt      AppContainer (Room, DataStore, scanners, player connection), Coil setup
+app/src/main/java/app/Nana/
+  NanaApplication.kt      AppContainer (Room, DataStore, scanners, player connection), Coil setup
   MainActivity.kt         edge-to-edge, permission and document-picker launchers
   data/                   models, demo library, Room, repository, MediaStore scanner, importer, LRC parser, artwork fetcher
   playback/               PlaybackService, PlayerConnection, MediaItem mapping
   ui/                     ViewModel, root (shared-element cover transition), theme, components, screens
-app/src/test/java/app/luma/  unit, Room, playback-service, smoke and screenshot tests
+app/src/test/java/app/Nana/  unit, Room, playback-service, smoke and screenshot tests
 ```
 
 
@@ -80,8 +84,7 @@ app/src/test/java/app/luma/  unit, Room, playback-service, smoke and screenshot 
 - **Rebrand:** launcher label, in-app copy, settings, onboarding and the media notification now say Nana. The record
   icon uses the new palette. Unchanged: application id, Room schema (identity hash `a1400f5d…`), DataStore name and
   the signing certificate of the original upgrade-compatible APK. The private debug key is not in this repository.
-  Fresh clones use the standard Android debug key. For an in-place update from Luma 0.1.0, use the
-  original signed APK build of Nana 0.2.0 or supply the original keystore locally at `signing/debug.keystore`.
+  Fresh clones use the standard Android debug key. Use the matching local key for subsequent updates to the new Android ID.
 - **Palette:** midnight `#0B1020`, ink blue `#141C33`, electric blue `#86BDFF` (play/pause, seek thumb, active nav,
   selection), soft violet `#AD92FF` (ambient light, feature artwork), ice white `#F4F7FF` and blue-zinc `#AAB4CC`.
 - **Glass:** used on the floating navigation and the mini-player. It combines Haze backdrop blur (fixed 22 dp
@@ -103,7 +106,7 @@ app/src/test/java/app/luma/  unit, Room, playback-service, smoke and screenshot 
 
 ### Perf harness
 
-`./gradlew testDebugUnitTest --tests app.luma.PerfHarnessTest --tests app.luma.PlaybackPerfTest -Dperf.label=NAME`
+`./gradlew testDebugUnitTest --tests app.Nana.PerfHarnessTest --tests app.Nana.PlaybackPerfTest -Dperf.label=NAME`
 writes `app/build/perf/NAME*.json`. The baseline and comparison are in `perf/`. These numbers come from Robolectric
 on the JVM. They compare the structure of the two builds; they are not device frame timings.
 
@@ -113,7 +116,7 @@ Connect a physical phone (USB debugging on), load a large local library (300+ tr
 
 ```
 ./gradlew :benchmark:connectedBenchmarkAndroidTest      # startup, scrolling, Now Playing, scrub/skip/queue; glass on and off
-./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.luma.benchmark.BaselineProfileGenerator
+./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.Nana.benchmark.BaselineProfileGenerator
 ```
 
 Results and Perfetto traces: `benchmark/build/outputs/connected_android_test_additional_output/`. Compare runs only on
@@ -143,7 +146,7 @@ interacting, hidden Performance overlay. Details in DESIGN.md.
 #    JSON + Perfetto traces: benchmark/build/outputs/connected_android_test_additional_output/
 # 2. Set the phone to its highest refresh mode; keep battery saver off; same build type for both versions.
 # 3. Record a device Baseline Profile and replace app/src/main/baseline-prof.txt:
-./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.luma.benchmark.BaselineProfileGenerator
+./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.Nana.benchmark.BaselineProfileGenerator
 ```
 
 Report frameDurationCpuMs P50/P90/P95/P99 and frameOverrunMs per journey, the share of frames over 8.3 ms (120 Hz)

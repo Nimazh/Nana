@@ -1,15 +1,15 @@
-# Sign in with Google: Firebase setup for Nana (app.luma)
+# Sign in with Google: Firebase setup for Nana (app.Nana)
 
 Sign-in is optional. Without this setup Nana builds and runs as a guest-only app: Settings > Profile says
 "Google sign-in isn't set up in this build" and nothing pretends to sign in. Music, likes and playlists never depend on it.
 
 ## 1. Create or choose a Firebase project you own
 1. Open <https://console.firebase.google.com>, create a project (Analytics can stay **off**; Nana adds none).
-2. Add an **Android app** with package name **`app.luma`** (exactly; it must not change).
+2. Add an **Android app** with package name **`app.Nana`** (capital N; nickname `Nana`). If a previous package was registered, keep it and use **Add app → Android** in the same project. Firebase package names are case sensitive.
 
 ## 2. Register the signing certificates actually used
-Add both fingerprints for every key you install with (Project settings > Your apps > app.luma > Add fingerprint).
-The local key in `signing/debug.keystore` (the one every Nana build so far is signed with):
+Add both fingerprints for every key you install with (Project settings > Your apps > app.Nana > Add fingerprint).
+The local key in `signing/debug.keystore` (the same local key as the previous builds):
 
 | | Fingerprint |
 |---|---|
@@ -22,10 +22,10 @@ A future Play release key (and Play App Signing's key) needs its own SHA-1/SHA-2
 ## 3. Enable Google as a sign-in provider
 Authentication > Sign-in method > **Google** > Enable, choose a support email, save. This creates the **Web client**
 OAuth ID that Credential Manager uses as the server client ID (it ends up in `google-services.json` as
-`default_web_client_id`). Nana requests no other scopes.
+a Web OAuth client, type 3; the Google Services plugin generates `default_web_client_id`). Nana requests no other scopes.
 
 ## 4. Put google-services.json in place (locally, never in Git)
-Download `google-services.json` (Project settings > app.luma) and save it as **`app/google-services.json`**.
+Download `google-services.json` (Project settings > app.Nana) and save it as **`app/google-services.json`**.
 It is ignored by Git (`.gitignore`) and excluded from source ZIPs. The Google Services Gradle plugin is applied only when
 that file exists, then generates `default_web_client_id`.
 
