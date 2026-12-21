@@ -1,0 +1,45 @@
+# Sign in with Google: Firebase setup for Nana (app.luma)
+
+Sign-in is optional. Without this setup Nana builds and runs as a guest-only app: Settings > Profile says
+"Google sign-in isn't set up in this build" and nothing pretends to sign in. Music, likes and playlists never depend on it.
+
+## 1. Create or choose a Firebase project you own
+1. Open <https://console.firebase.google.com>, create a project (Analytics can stay **off**; Nana adds none).
+2. Add an **Android app** with package name **`app.luma`** (exactly; it must not change).
+
+## 2. Register the signing certificates actually used
+Add both fingerprints for every key you install with (Project settings > Your apps > app.luma > Add fingerprint).
+The local key in `signing/debug.keystore` (the one every Nana build so far is signed with):
+
+| | Fingerprint |
+|---|---|
+| SHA-1 | `45:D8:51:5F:9B:08:60:FF:EF:6D:88:B7:2D:17:9B:E2:33:4E:9C:6C` |
+| SHA-256 | `7E:51:64:B9:D1:DB:82:99:9A:AF:BE:CE:A0:26:81:90:16:83:8D:06:B6:64:D8:69:93:DA:80:F9:71:A6:54:C3` |
+
+Check them yourself: `keytool -list -v -keystore signing/debug.keystore -storepass android`.
+A future Play release key (and Play App Signing's key) needs its own SHA-1/SHA-256 added the same way.
+
+## 3. Enable Google as a sign-in provider
+Authentication > Sign-in method > **Google** > Enable, choose a support email, save. This creates the **Web client**
+OAuth ID that Credential Manager uses as the server client ID (it ends up in `google-services.json` as
+`default_web_client_id`). Nana requests no other scopes.
+
+## 4. Put google-services.json in place (locally, never in Git)
+Download `google-services.json` (Project settings > app.luma) and save it as **`app/google-services.json`**.
+It is ignored by Git (`.gitignore`) and excluded from source ZIPs. The Google Services Gradle plugin is applied only when
+that file exists, then generates `default_web_client_id`.
+
+## 5. Build and verify
+```
+./gradlew assembleRelease
+```
+Install, open Settings > Profile (or tap the Home avatar) and tap **Sign in with Google**. The account chooser should
+appear; after choosing, Profile shows the account name, email and photo. Sign out and Switch account clear Credential
+Manager's state as well. If the chooser shows "developer error"/no accounts, the SHA fingerprints or the package name
+don't match the key you installed with.
+
+## What Nana does and doesn't do
+- Uses Credential Manager (`GetSignInWithGoogleOption`) + Firebase Authentication. No legacy GoogleSignInClient, no WebView.
+- Stores no tokens itself (Firebase keeps the session). Profile choices are keyed by Firebase UID, never the email, in
+  no-backup storage. Personal photos stay on the phone; nothing is uploaded.
+- Adds network access only for sign-in and the optional Google profile photo. No analytics, ads, sync or music uploads.

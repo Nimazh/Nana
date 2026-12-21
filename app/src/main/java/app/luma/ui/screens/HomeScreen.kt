@@ -86,6 +86,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
     now: Long = System.currentTimeMillis(),
+    profile: app.luma.profile.ProfileUi = app.luma.profile.ProfileUi(name = userName),
 ) {
     val features = remember(library, now / 3_600_000) { library.features(now) }
     val albums = remember(library) { albumsOf(library.browseTracks) }
@@ -103,7 +104,7 @@ fun HomeScreen(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 14.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Monogram(userName, actions.onProfile)
+                    ProfileAvatarButton(profile, actions.onProfile)
                     Spacer(Modifier.weight(1f))
                     CircleIconButton(Icons.Rounded.Search, stringResource(R.string.cd_search), actions.onSearch)
                     CircleIconButton(Icons.Rounded.FavoriteBorder, stringResource(R.string.cd_favorites), actions.onLiked)
@@ -173,26 +174,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun Monogram(name: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.cd_profile), onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.size(44.dp).background(Nana.Raised2, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            val initial = name.trim().firstOrNull()?.uppercase()
-            if (initial != null) Text(initial, style = MaterialTheme.typography.titleMedium, color = Nana.Text)
-            else Icon(Icons.Rounded.Person, stringResource(R.string.cd_profile), tint = Nana.Text, modifier = Modifier.size(22.dp))
         }
     }
 }

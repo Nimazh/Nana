@@ -230,3 +230,22 @@ the side. Provider info: 2×2 default, min 110 dp both ways (no 2×1), resizable
 **Updates:** media-session events (track, play/pause, seek, queue, metadata, speed, error, like), throttled 300 ms;
 while playing and the screen is on, a re-apply every duration/150 (4–15 s) moves the progress lines; Chronometers tick the
 time; at speeds ≠ 1× the time is refreshed each second instead.
+
+
+# 0.9.0: profile, optional Google sign-in, swipes
+
+- **Profile** (`profile/`, `ui/screens/ProfileScreen.kt`): `ProfileStore` in no-backup storage, keyed `guest` or `u:<Firebase UID>`;
+  `AvatarChoice` = Preset(stable id) / Photo(private file) / Google / None; explicit choices beat the Google default; a guest
+  never shows a Google photo. The 12 supplied WebP avatars are referenced from an explicit catalog (`Avatars`). Personal photos:
+  Photo Picker (document picker fallback) → bounded decode + EXIF orientation off the main thread → circular cropper
+  (pinch/drag/reset) → metadata-free 512×512 JPEG via temp file + rename; old file deleted only after the switch.
+- **Sign in with Google** (`auth/AuthGateway.kt`): Credential Manager `GetSignInWithGoogleOption` → `GoogleIdTokenCredential`
+  → `GoogleAuthProvider` → Firebase. State comes only from Firebase Auth; without `app/google-services.json` it is
+  `Unavailable(NOT_CONFIGURED)` and nothing pretends to sign in. Sign out also clears Credential Manager state. Setup:
+  `docs/FIREBASE_SETUP.md`. Network access is for sign-in and the optional Google photo only.
+- **Track swipes** (`ui/components/TrackSwipe.kt`): Now Playing cover and mini-player; draw-phase offset; neighbours from
+  Media3 (`previousMediaItemIndex`/`nextMediaItemIndex`); commit once at 25 % or a fling via `seekToNext/PreviousMediaItem`;
+  the slide hands over when Media3 confirms the transition; stale gestures cancel.
+- **Tab pager** (`LumaRoot.Screens`): HorizontalPager over Home/Tracks/My Music/Settings, saveable state per tab, the dock
+  lens reads the pager position (`LocalTabPagerPosition`), taps and swipes meet in `selectTab`; paging is disabled behind
+  Now Playing, sheets and dialogs; nested horizontal scrollers keep their gestures.

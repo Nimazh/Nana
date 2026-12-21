@@ -119,3 +119,19 @@ fun MacrobenchmarkScope.switchTabs(rounds: Int = 3) {
         }
     }
 }
+
+
+/** 0.9.0: swipe between the main tabs (Home → Tracks → My Music and back) on the content area. */
+fun androidx.benchmark.macro.MacrobenchmarkScope.swipeTabs() {
+    val w = device.displayWidth; val y = device.displayHeight / 6
+    repeat(2) { device.swipe(w * 8 / 10, y, w / 10, y, 12); device.waitForIdle() }
+    repeat(2) { device.swipe(w / 10, y, w * 8 / 10, y, 12); device.waitForIdle() }
+}
+
+/** 0.9.0: swipe the Now Playing cover left (next) and right (previous) while playing. */
+fun androidx.benchmark.macro.MacrobenchmarkScope.swipeCover() {
+    val cover = device.findObject(androidx.test.uiautomator.By.descContains("Cover of")) ?: return
+    val b = cover.visibleBounds
+    cover.swipe(androidx.test.uiautomator.Direction.LEFT, 0.6f); device.waitForIdle()
+    device.swipe(b.left + b.width() / 6, b.centerY(), b.right - b.width() / 6, b.centerY(), 14); device.waitForIdle()
+}

@@ -36,6 +36,9 @@ class MainActivity : ComponentActivity() {
     private val lyricsFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setLyricsFolder) }
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(vm::exportBackup) }
     private val importBackupLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
+    // Android Photo Picker (no storage permission); the document picker where the Photo Picker isn't available.
+    private val profilePhotoLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::importProfilePhoto) }
+    private val profileDocLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importProfilePhoto) }
     private val systemEqLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +61,15 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
             pickLyricsFolder = { lyricsFolderLauncher.launch(null) },
+            pickProfilePhoto = {
+                if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this))
+                    profilePhotoLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                else profileDocLauncher.launch(arrayOf("image/*"))
+            },
+            // Credential Manager needs an Activity context; it only runs when the user taps.
+            signIn = { vm.signIn(this) },
+            signOut = { vm.signOut(this) },
+            switchAccount = { vm.switchAccount(this) },
             exportBackup = { exportLauncher.launch("nana-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) + ".json") },
             importBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             shareLog = { shareLog() },

@@ -1,5 +1,21 @@
 package app.luma.ui
 
+import app.luma.ui.screens.ProfileActions
+
+import app.luma.ui.screens.ProfileScreen
+
+import androidx.compose.runtime.snapshotFlow
+
+import app.luma.ui.components.LocalTabPagerPosition
+
+import app.luma.ui.components.PagerTabs
+
+import androidx.compose.foundation.pager.rememberPagerState
+
+import androidx.compose.foundation.pager.PagerState
+
+import androidx.compose.foundation.pager.HorizontalPager
+
 import android.graphics.drawable.BitmapDrawable
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -40,6 +56,10 @@ class ActivityActions(
     val pickLyrics: () -> Unit,
     val openAppSettings: () -> Unit,
     val pickLyricsFolder: () -> Unit = {},
+    val pickProfilePhoto: () -> Unit = {},
+    val signIn: () -> Unit = {},
+    val signOut: () -> Unit = {},
+    val switchAccount: () -> Unit = {},
     val exportBackup: () -> Unit = {},
     val importBackup: () -> Unit = {},
     val shareLog: () -> Unit = {},
@@ -84,6 +104,12 @@ fun rememberAccent(track: Track?): Color {
 }
 
 /** Loads lyrics for the current track; null while loading or when the track has none. */
+/** The four root destinations that the main pager shows, in dock order. */
+private val PagerRoutes = setOf(Route.Home, Route.Tracks, Route.Library, Route.Settings)
+
+/** AnimatedContent key for "one of the pager's tabs" (switching pages is the pager's own motion). */
+private data object PagerRoot : Route
+
 @Composable
 fun rememberLyrics(track: Track?, load: suspend (Track) -> Lyrics?): Lyrics? {
     var lyrics by remember(track?.id, track?.lyricsUri) { mutableStateOf<Lyrics?>(null) }
@@ -151,6 +177,8 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
     LaunchedEffect(route) { dockState.expand() }
     val current = vm.currentTrack(lib, player)
     val hasTrack = current != null && player.queue.isNotEmpty()
+    val previousTrack = remember(player.previousIndex, player.queue, lib) { vm.queueTrack(lib, player, player.previousIndex) }
+    val nextTrack = remember(player.nextIndex, player.queue, lib) { vm.queueTrack(lib, player, player.nextIndex) }
     // Widget → Now Playing: wait until a track is loaded; give up quietly after 10 s if nothing comes.
     LaunchedEffect(vm.pendingNowPlaying, hasTrack) {
         if (!vm.pendingNowPlaying) return@LaunchedEffect
@@ -164,8 +192,11 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
     BackHandler(enabled = !vm.nowPlayingOpen && (vm.stack.size > 1 || vm.stack.lastOrNull() != Route.Home)) { vm.back() }
     BackHandler(enabled = vm.nowPlayingOpen) { vm.nowPlayingOpen = false }
     PerfStates(vm, dockState)
+    val pagerState = rememberPagerState(initialPage = PagerTabs.indexOf(vm.activeTab).coerceAtLeast(0)) { PagerTabs.size }
+    val pagerVisible = vm.stack.size == 1 && vm.stack.lastOrNull() in PagerRoutes
+    val pagerPosition: (() -> Float)? = if (pagerVisible) remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } } else null
 
-    CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, blur)) {
+    CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, blur), LocalTabPagerPosition provides pagerPosition) {
         SharedTransitionLayout(Modifier.fillMaxSize().themedBackground()) {
             AppChrome(
                 tab = vm.activeTab,
@@ -191,10 +222,11 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
                         val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
                             rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
                         )
-                        if (current != null) MiniPlayer(current, player.isPlaying, { vm.nowPlayingOpen = true }, vm::togglePlay, m, cover)
+                        if (current != null) MiniPlayer(current, player.isPlaying, { vm.nowPlayingOpen = true }, vm::togglePlay, m, cover,
+                            previous = previousTrack, next = nextTrack, onSwipe = vm::skipItem, reduceMotion = reduceMotion)
                     }
                 },
-            ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding) }
+            ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding, pagerState) }
 
             // The cover grows from the mini-player into the large square (280 ms), then the controls fade in. One
             // AnimatedVisibility drives it, so rapid taps or Back reverse it mid-flight; the player is never touched.
@@ -238,6 +270,7 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
                         onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
                         onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true }, onRepeat = vm::cycleRepeat,
                         onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
+                        onSwipeTrack = vm::skipItem,
                         onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
                         onAddToPlaylist = { vm.pickerTrack = t },
                         onSleepTimer = { vm.sleepOpen = true },
@@ -245,6 +278,9 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
                     coverModifier = cover,
                     controlsModifier = controls,
                     sourceLabel = source,
+                    previousTrack = previousTrack,
+                    nextTrack = nextTrack,
+                    reduceMotion = reduceMotion,
                 )
             }
         }
@@ -256,7 +292,7 @@ private fun MainUi(vm: LumaViewModel, prefs: Prefs, actions: ActivityActions) {
 @Composable
 private fun Screens(
     vm: LumaViewModel, lib: LibraryState, player: app.luma.playback.PlayerUiState, access: MusicAccess, prefs: Prefs,
-    reduceMotion: Boolean, actions: ActivityActions, padding: PaddingValues,
+    reduceMotion: Boolean, actions: ActivityActions, padding: PaddingValues, pagerState: PagerState,
 ) {
     val holder = rememberSaveableStateHolder()
     val route = vm.stack.lastOrNull() ?: Route.Home
@@ -270,7 +306,7 @@ private fun Screens(
     ) }
     val homeActions = remember(vm, actions, libraryActions) {
         HomeActions(
-            onSearch = vm::openSearch, onLiked = { vm.openLibrary(LibraryChip.LIKED) }, onProfile = { vm.selectTab(Tab.SETTINGS) },
+            onSearch = vm::openSearch, onLiked = { vm.openLibrary(LibraryChip.LIKED) }, onProfile = { vm.push(Route.Profile) },
             onGrant = actions.requestAccess, onImport = actions.importFiles, onOpenAppSettings = actions.openAppSettings,
             onOpenFeature = { vm.push(Route.CollectionDetail(it)) },
             onPlayTracks = { ts, sh -> if (sh) vm.playShuffled(ts) else vm.playList(ts, 0) },
@@ -290,19 +326,39 @@ private fun Screens(
         )
     }
     val settingsActions = rememberSettingsActions(vm, actions)
+    val profile by vm.profileUi.collectAsStateWithLifecycle()
+    val profileActions = remember(vm, actions) { ProfileActions(
+        onBack = { vm.back() }, onName = vm::setProfileName, onSaveAvatar = { vm.saveAvatar(it) }, onChoosePhoto = actions.pickProfilePhoto,
+        onCropSave = { vm.saveCrop(it) }, onCropCancel = vm::cancelCrop, onDiscardPhoto = vm::discardPendingPhoto,
+        onSignIn = actions.signIn, onSignOut = actions.signOut, onSwitchAccount = actions.switchAccount,
+    ) }
 
-    AnimatedContent(
-        targetState = route,
-        transitionSpec = { if (reduceMotion) fadeIn(tween(80)) togetherWith fadeOut(tween(80)) else fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-        label = "screens",
-    ) { r ->
-        holder.SaveableStateProvider(r.toString()) {
+    val atRoot = vm.stack.size == 1 && route in PagerRoutes
+    // Tap → selectTab → the pager scrolls; swipe → the pager settles → selectTab. One source of truth, no history entries.
+    var wasRoot by remember { mutableStateOf(atRoot) }
+    LaunchedEffect(atRoot, vm.activeTab) {
+        val i = PagerTabs.indexOf(vm.activeTab)
+        if (atRoot && i >= 0 && i != pagerState.currentPage) {
+            if (!wasRoot || reduceMotion) pagerState.scrollToPage(i) else pagerState.animateScrollToPage(i)
+        }
+        wasRoot = atRoot
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val tab = PagerTabs[page]
+            if (vm.stack.size == 1 && vm.stack.lastOrNull() in PagerRoutes && vm.activeTab != tab) vm.selectTab(tab)
+        }
+    }
+    val routeContent: @Composable (Route) -> Unit = { r ->
             when (r) {
+                PagerRoot -> Unit
                 Route.Home -> HomeScreen(
-                    lib, player, prefs.userName, access, vm.homeChip, { vm.homeChip = it },
+                    lib, player, profile.name, access, vm.homeChip, { vm.homeChip = it },
                     homeActions,
                     padding,
+                    profile = profile,
                 )
+                Route.Profile -> ProfileScreen(profile, vm.cropSource, vm.pendingPhoto, profileActions, padding)
                 Route.Library -> MyMusicScreen(lib, player, access, vm.libraryChip, { vm.libraryChip = it }, prefs.sort,
                     showBack = vm.stack.size > 1, actions = libraryActions, contentPadding = padding)
                 Route.Search -> SearchScreen(lib, player, vm.searchQuery, { vm.searchQuery = it }, vm.searchAutoFocus, libraryActions, padding)
@@ -350,6 +406,23 @@ private fun Screens(
                 }
             }
         }
+    AnimatedContent(
+        targetState = if (atRoot) PagerRoot else route,
+        transitionSpec = { if (reduceMotion) fadeIn(tween(80)) togetherWith fadeOut(tween(80)) else fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+        label = "screens",
+    ) { r ->
+        if (r == PagerRoot) {
+            HorizontalPager(
+                state = pagerState,
+                // Not behind Now Playing, sheets or dialogs; nested horizontal scrollers (the Home carousel, chip rows) go first.
+                userScrollEnabled = !vm.overlayOpen,
+                key = { PagerTabs[it].name },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val pr = PagerTabs[page].route()
+                holder.SaveableStateProvider(pr.toString()) { routeContent(pr) }
+            }
+        } else holder.SaveableStateProvider(r.toString()) { routeContent(r) }
     }
 }
 
@@ -370,10 +443,11 @@ private fun rememberSettingsState(vm: LumaViewModel, lib: LibraryState, access: 
     var logBytes by remember { mutableLongStateOf(0L) }
     LaunchedEffect(prefs.debugLog, prefs.crashLog) { logBytes = withContext(Dispatchers.IO) { app.luma.diag.NanaLog.sizeBytes() } }
     val widgets by vm.widgetSettings.collectAsStateWithLifecycle()
+    val profileUi by vm.profileUi.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val now = vm.currentTrack(lib, player)
     return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes,
-        widgets = widgets, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
+        widgets = widgets, profile = profileUi, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
         nowPositionMs = remember(now?.id, player.isPlaying) { vm.position.value })
 }
 
@@ -384,6 +458,7 @@ private fun rememberSettingsActions(vm: LumaViewModel, actions: ActivityActions)
         @Suppress("UNUSED_VARIABLE") val _w = Unit
         fun confirm(t: Int, b: Int, a: Int, run: () -> Unit) { vm.dialog = DialogState.Confirm(ctx.getString(t), ctx.getString(b), ctx.getString(a), run) }
         SettingsActions(
+            onOpenProfile = { vm.push(Route.Profile) },
             onWidgets = { f -> vm.updateWidgets(f) },
             onWidgetsReset = { vm.resetWidgets() },
             onName = vm::setName, onGrant = actions.requestAccess, onRescan = { vm.rescan(manual = true) }, onOpenAppSettings = actions.openAppSettings,

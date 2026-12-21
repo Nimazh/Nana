@@ -56,6 +56,7 @@ data class SettingsState(
     val logBytes: Long = 0,
     val dynamicColorAvailable: Boolean = Build.VERSION.SDK_INT >= 31,
     val widgets: app.luma.widget.WidgetSettings = app.luma.widget.WidgetSettings(),
+    val profile: app.luma.profile.ProfileUi = app.luma.profile.ProfileUi(name = prefs.userName),
     /** For the widget previews: the real current track, if any. */
     val nowTrack: app.luma.data.Track? = null,
     val nowPlaying: Boolean = false,
@@ -65,6 +66,7 @@ data class SettingsState(
 )
 
 class SettingsActions(
+    val onOpenProfile: () -> Unit = {},
     val onWidgets: ((app.luma.widget.WidgetSettings) -> app.luma.widget.WidgetSettings) -> Unit = {},
     val onWidgetsReset: () -> Unit = {},
     val onName: (String) -> Unit = {},
@@ -114,15 +116,21 @@ fun SettingsScreen(
     LazyColumn(modifier.fillMaxSize().themedBackground(), state = listState, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
         item { CenteredTopBar(stringResource(R.string.settings_title), Modifier.statusBarsPadding()) }
         item { SettingsGroup(stringResource(R.string.settings_you)) {
-            Column(Modifier.padding(16.dp)) {
-                val label = stringResource(R.string.settings_name_label)
-                Text(label, style = MaterialTheme.typography.labelMedium, color = Nana.Muted)
-                Spacer(Modifier.height(8.dp))
-                BasicTextField(
-                    value = name, onValueChange = { name = it.take(40); actions.onName(name) }, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Nana.Text), cursorBrush = SolidColor(Nana.Accent),
-                    modifier = Modifier.fillMaxWidth().background(Nana.Raised2, RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label },
-                )
+            // Settings > Profile: the same screen as tapping the Home avatar (name, picture, account).
+            val p = state.profile
+            val label = stringResource(R.string.settings_profile)
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = actions.onOpenProfile).padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProfileAvatar(p.name, p.shown, 44.dp, googlePhoto = p.googlePhoto)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name.ifBlank { label }, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1)
+                    Text(p.signedIn?.email ?: stringResource(R.string.profile_guest), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, maxLines = 1)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Nana.Muted)
             }
         } }
         item { SettingsGroup(stringResource(R.string.settings_listening)) {

@@ -6,3 +6,4 @@ local.properties
 *.iml
 /signing/
 .kotlin/
+app/google-services.json

@@ -1,5 +1,27 @@
 package app.luma.ui
 
+import app.luma.auth.AuthResult
+
+import app.luma.auth.AuthState
+
+import app.luma.profile.AvatarChoice
+
+import app.luma.profile.ProfilePhotos
+
+import app.luma.profile.ProfileStore
+
+import app.luma.profile.ProfileUi
+
+import kotlinx.coroutines.flow.stateIn
+
+import kotlinx.coroutines.flow.SharingStarted
+
+import kotlinx.coroutines.flow.filterNotNull
+
+import kotlinx.coroutines.flow.combine
+
+import kotlinx.coroutines.flow.flatMapLatest
+
 import app.luma.widget.WidgetRender
 import app.luma.widget.WidgetSettings
 import app.luma.widget.WidgetStore
@@ -31,6 +53,7 @@ sealed interface Route {
     data class ArtistDetail(val name: String) : Route
     data class PlaylistDetail(val id: Long) : Route
     data class CollectionDetail(val kind: FeatureKind) : Route
+    data object Profile : Route
 }
 
 fun Tab.route(): Route = when (this) {
@@ -188,6 +211,15 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
     fun playShuffled(tracks: List<Track>) = c.player.playTracks(tracks, 0, shuffle = true)
     fun togglePlay() = c.player.togglePlay()
     fun next() = c.player.next()
+    /** Committed track swipe (Now Playing cover, mini-player). */
+    fun skipItem(forward: Boolean) = c.player.skipItem(forward)
+
+    /** The library track at a queue position (used for the swipe neighbours). */
+    fun queueTrack(lib: LibraryState, p: PlayerUiState, index: Int): Track? {
+        val q = p.queue.getOrNull(index) ?: return null
+        return lib.byId[q.mediaId] ?: repo.demoTrack(q.mediaId)
+            ?: Track(q.mediaId, "", q.title.ifBlank { str(R.string.unknown_track) }, q.artist, "", "", 0, TrackSource.IMPORTED, 0, null)
+    }
     fun previous() = c.player.previous()
     fun seek(ms: Long) = c.player.seekTo(ms)
     fun toggleShuffle() = c.player.toggleShuffle()
@@ -302,6 +334,70 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
         get() = when (stack.lastOrNull { it == Route.Home || it == Route.Tracks || it == Route.Library || it == Route.Search || it == Route.Settings }) {
             Route.Tracks -> Tab.TRACKS; Route.Library -> Tab.LIBRARY; Route.Search -> Tab.SEARCH; Route.Settings -> Tab.SETTINGS; else -> Tab.HOME
         }
+
+    // ---- profile and optional Google sign-in ----
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val profileUi: StateFlow<ProfileUi> = c.auth.state.flatMapLatest { a ->
+        val scope = ProfileStore.scopeFor((a as? AuthState.SignedIn)?.uid)
+        combine(c.profiles.profile(scope), prefs.filterNotNull()) { rec, p -> ProfileUi.of(a, rec, p.userName) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ProfileUi())
+
+    /** A decoded, upright photo waiting for the user's crop. */
+    var cropSource by mutableStateOf<android.graphics.Bitmap?>(null)
+        private set
+    /** A just-cropped photo not yet committed by the picker's Save. */
+    var pendingPhoto by mutableStateOf<String?>(null)
+        private set
+
+    fun setProfileName(name: String) = viewModelScope.launch {
+        val ui = profileUi.value
+        if (ui.signedIn == null) setName(name) else c.profiles.setName(ui.scope, name.ifBlank { null })
+    }
+
+    /** Commits the picker's choice atomically; a replaced private photo is deleted after the switch. */
+    fun saveAvatar(choice: AvatarChoice?) = viewModelScope.launch {
+        val ui = profileUi.value
+        val old = c.profiles.setAvatar(ui.scope, choice)
+        if (old is AvatarChoice.Photo && old != choice) ProfilePhotos.delete(getApplication(), old.file)
+        pendingPhoto = null
+    }
+
+    fun importProfilePhoto(uri: android.net.Uri) = viewModelScope.launch {
+        val bmp = ProfilePhotos.load(getApplication(), uri)
+        if (bmp == null) notify(str(R.string.profile_photo_failed)) else cropSource = bmp
+    }
+
+    fun saveCrop(rect: android.graphics.RectF) = viewModelScope.launch {
+        val src = cropSource ?: return@launch
+        val name = ProfilePhotos.save(getApplication(), profileUi.value.scope, src, rect)
+        if (name == null) notify(str(R.string.profile_photo_save_failed)) else { pendingPhoto?.let { ProfilePhotos.delete(getApplication(), it) }; pendingPhoto = name }
+        cropSource = null
+    }
+
+    fun cancelCrop() { cropSource = null }
+    fun discardPendingPhoto(name: String) { ProfilePhotos.delete(getApplication(), name); if (pendingPhoto == name) pendingPhoto = null }
+
+    fun signIn(activity: android.content.Context) = viewModelScope.launch {
+        when (val r = c.auth.signIn(activity)) {
+            AuthResult.Success -> notify(str(R.string.profile_auth_signed_in, profileUi.value.signedIn?.name ?: profileUi.value.name))
+            AuthResult.Cancelled -> Unit
+            is AuthResult.Failed -> notify(str(when (r.kind) {
+                AuthResult.Kind.NOT_CONFIGURED -> R.string.profile_auth_unconfigured
+                AuthResult.Kind.OFFLINE -> R.string.profile_auth_offline
+                AuthResult.Kind.NO_ACCOUNT -> R.string.profile_auth_no_account
+                else -> R.string.profile_auth_failed
+            }))
+        }
+    }
+
+    fun signOut(context: android.content.Context) = viewModelScope.launch { c.auth.signOut(context); notify(str(R.string.profile_auth_signed_out)) }
+
+    /** Signs out (clearing Credential Manager's state) and shows the account chooser again. */
+    fun switchAccount(activity: android.content.Context) = viewModelScope.launch { c.auth.signOut(activity); signIn(activity) }
+
+    /** True while something covers the main screens (Now Playing, sheets, dialogs): the tab pager doesn't page then. */
+    val overlayOpen: Boolean
+        get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || pickerTrack != null || pickerTracks.isNotEmpty()
 
     fun selectTab(t: Tab) {
         editingPlaylist = null

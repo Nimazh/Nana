@@ -75,6 +75,8 @@ class NowPlayingActions(
     val onGoArtist: () -> Unit = {},
     val onAddToPlaylist: () -> Unit = {},
     val onSleepTimer: () -> Unit = {},
+    /** A committed cover swipe: true = next item, false = previous item (never "restart this song"). */
+    val onSwipeTrack: (Boolean) -> Unit = {},
 )
 
 private val CoverShape = RoundedCornerShape(8.dp)
@@ -99,6 +101,10 @@ fun NowPlayingScreen(
     /** Applied to everything except the cover so it can fade in after the cover lands. */
     controlsModifier: Modifier = Modifier,
     sourceLabel: String = "",
+    /** Media3's neighbours (shuffle/repeat applied), revealed while swiping the cover. */
+    previousTrack: Track? = null,
+    nextTrack: Track? = null,
+    reduceMotion: Boolean = false,
 ) {
     TraceRecompose("NowPlaying.body")
     val ctx = LocalContext.current
@@ -123,8 +129,14 @@ fun NowPlayingScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             content = {
                 BoxWithConstraints {
-                    Artwork(track.art, track.id, coverModifier.size(maxWidth), CoverShape, iconSize = 64.dp, sizeHint = maxWidth,
-                        contentDescription = coverDesc)
+                    val side = maxWidth
+                    // Swipe the cover: left = next, right = previous. Neighbours sit one cover + 32 dp away, so they
+                    // enter from the screen edge; only the drag offset changes per frame (draw phase).
+                    app.luma.ui.components.TrackSwipe(track, previousTrack, nextTrack, actions.onSwipeTrack, Modifier.size(side),
+                        gap = 32.dp, clip = false, reduceMotion = reduceMotion) { t, isCurrent ->
+                        Artwork(t.art, t.id, (if (isCurrent) coverModifier else Modifier).size(side), CoverShape, iconSize = 64.dp, sizeHint = side,
+                            contentDescription = if (isCurrent) coverDesc else null)
+                    }
                 }
                 Column(controlsModifier.fillMaxWidth()) {
                     TrackRow(track, liked, actions)

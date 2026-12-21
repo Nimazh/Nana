@@ -167,3 +167,8 @@ Home-screen widget (Glance): a record with the cover, artist, title, a short pro
 ## 0.8.0
 
 Two square home-screen widgets: Dark Player (cover behind a dark overlay, like, open, previous/play/next) and Spinning Record (cover as a turning record, tap to unfold into the full cover). Settings → Widgets has animated previews and options. Details in DESIGN.md.
+
+
+## 0.9.0
+
+Profile with 12 pixel-art avatars or your own cropped photo; optional Sign in with Google (Credential Manager + Firebase, setup in docs/FIREBASE_SETUP.md; guest-only without google-services.json); swipe the cover or mini-player to change songs; swipe between Home, Tracks, My Music and Settings.

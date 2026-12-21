@@ -27,6 +27,9 @@ data class PlayerUiState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<QueueEntry> = emptyList(),
+    /** Queue indices Media3 would move to (shuffle and repeat applied; repeat-one navigates like repeat-off). -1 = none. */
+    val previousIndex: Int = -1,
+    val nextIndex: Int = -1,
 )
 
 /** UI-side handle on the service's player. Mini-player, Now Playing and the queue all read [state]. */
@@ -99,6 +102,8 @@ class PlayerConnection(private val context: Context) {
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
             queue = queue,
+            previousIndex = c.previousMediaItemIndex,
+            nextIndex = c.nextMediaItemIndex,
         )
         _position.value = c.currentPosition.coerceAtLeast(0)
         if (c.isPlaying) {
@@ -132,6 +137,11 @@ class PlayerConnection(private val context: Context) {
 
     fun next() = withController { it.seekToNext() }
     fun previous() = withController { it.seekToPrevious() }
+
+    /** A committed swipe: always the adjacent queue item (never "restart this song"), through the fading player. */
+    fun skipItem(forward: Boolean) = withController {
+        if (forward) { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } else { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
+    }
     fun seekTo(ms: Long) = withController { it.seekTo(ms.coerceAtLeast(0)); _position.value = ms }
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
     fun cycleRepeat() = withController {

@@ -1,5 +1,7 @@
 package app.luma
 
+import androidx.compose.ui.test.*
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -86,9 +88,10 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState(), collapsed: Boolean = false) =
+    private fun Home(lib: LibraryState, access: MusicAccess = MusicAccess.NOT_ASKED, mini: Track? = null, player: PlayerUiState = PlayerUiState(), collapsed: Boolean = false,
+                     profile: app.luma.profile.ProfileUi = app.luma.profile.ProfileUi(name = "Nima")) =
         AppChrome(Tab.HOME, {}, mini, player.isPlaying, {}, {}, contentModifier = hazeMod(), dockState = dock(collapsed)) { pad ->
-            HomeScreen(lib, player, "Nima", access, 0, {}, HomeActions(), pad, hour = 20)
+            HomeScreen(lib, player, profile.name, access, 0, {}, HomeActions(), pad, hour = 20, profile = profile)
         }
 
     @Composable
@@ -442,4 +445,45 @@ class ScreenshotTest {
     @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     @Test fun w07_np320() = shot("59_np_320dp") { NowPlaying(d("neon-orchard"), null, 30_000) }
     @Test fun w08_npGray() = shot("60_np_gradient_dark_gray", palette = NanaPalette.from(ThemeChoice(background = BackgroundStyle.DARK_GRAY))) { NowPlaying(d("tidelines".let { "low-tide-letters" }), null, 30_000) }
+
+    // ---- 0.9.0: profile, avatars, cropper, swipes ----
+    private val signedIn = app.luma.auth.AuthState.SignedIn("uid1", "Nima Zohdi", "listener@example.com", null)
+    private fun prof(name: String = "Nima", avatar: app.luma.profile.AvatarChoice? = app.luma.profile.AvatarChoice.Preset("nana_pfp_05"),
+                     auth: app.luma.auth.AuthState = app.luma.auth.AuthState.Unavailable(app.luma.auth.AuthState.Reason.NOT_CONFIGURED)) =
+        app.luma.profile.ProfileUi(name = name, avatar = avatar, auth = auth)
+    @Composable private fun Profile(ui: app.luma.profile.ProfileUi, picker: Boolean = false, sel: app.luma.profile.AvatarChoice? = null, crop: android.graphics.Bitmap? = null) =
+        app.luma.ui.screens.ProfileScreen(ui, crop, null, app.luma.ui.screens.ProfileActions(), androidx.compose.foundation.layout.PaddingValues(), initialPickerOpen = picker, initialSelection = sel)
+
+    @Test fun p01_profileGuestUnconfigured() = shot("p01_profile_guest_unconfigured") { Profile(prof()) }
+    @Test fun p02_profileGuestSignIn() = shot("p02_profile_guest_sign_in") { Profile(prof(avatar = null, auth = app.luma.auth.AuthState.SignedOut)) }
+    @Test fun p03_profileSignedIn() = shot("p03_profile_signed_in") { Profile(prof("Nima Zohdi", app.luma.profile.AvatarChoice.Preset("nana_pfp_08"), signedIn)) }
+    @Test fun p04_picker() = shot("p04_avatar_picker_4_columns") { Profile(prof(), picker = true, sel = app.luma.profile.AvatarChoice.Preset("nana_pfp_05")) }
+    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    @Test fun p05_pickerNarrow() = shot("p05_avatar_picker_3_columns_320dp") { Profile(prof(), picker = true, sel = app.luma.profile.AvatarChoice.Preset("nana_pfp_11")) }
+    @Test fun p06_cropper() {
+        val b = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            val c = android.graphics.Canvas(this); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.shader = android.graphics.LinearGradient(0f, 0f, 1600f, 1200f, 0xFF2E4A62.toInt(), 0xFFE8A86B.toInt(), android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1600f, 1200f, p)
+            p.shader = null; p.color = 0xFFF4E3C9.toInt(); c.drawCircle(820f, 560f, 260f, p); p.color = 0xFF1B2733.toInt(); c.drawRect(0f, 980f, 1600f, 1200f, p)
+        }
+        shot("p06_photo_cropper") { Profile(prof(), crop = b) }
+    }
+    @Test fun p07_persianRtl() = shot("p07_profile_persian_rtl", rtl = true) { Profile(prof("نیما زهدی", app.luma.profile.AvatarChoice.Preset("nana_pfp_12"), signedIn.copy(name = "نیما زهدی"))) }
+    @Test fun p08_largeText() { RuntimeEnvironment.setFontScale(1.5f); shot("p08_profile_large_text") { Profile(prof(avatar = app.luma.profile.AvatarChoice.Preset("nana_pfp_01"))) } }
+    @Test fun p09_homeAvatar() { glassOn = true; shot("p09_home_with_avatar") { Home(demoLibrary(), profile = prof(avatar = app.luma.profile.AvatarChoice.Preset("nana_pfp_06"))) } }
+    @Test fun p10_monogram() = shot("p10_profile_monogram") { Profile(prof(avatar = app.luma.profile.AvatarChoice.None)) }
+
+    /** Now Playing mid-swipe: the finger is down, the cover follows it and the next cover slides in. */
+    @Test fun p11_nowPlayingMidSwipe() {
+        val t = d("low-tide-letters"); val next = d("paper-moons"); val prev = d("neon-orchard")
+        compose.setContent { NanaTheme { NowPlayingScreen(t, playing(t, demo), MutableStateFlow(25_000L), false, lyricsOf(t),
+            app.luma.ui.rememberBackdrop(gradientFor(t, LocalPalette.current), LocalPalette.current.bg, reduceMotion = true), NowPlayingActions(),
+            previousTrack = prev, nextTrack = next) } }
+        compose.waitForIdle()
+        val cover = compose.onNodeWithContentDescription("Cover of Tidelines", substring = true)
+        cover.performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(-width * 0.035f, 0f)) } }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/p11_now_playing_mid_swipe.png")
+        cover.performTouchInput { up() }
+    }
 }

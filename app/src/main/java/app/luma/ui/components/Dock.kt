@@ -258,6 +258,15 @@ private fun DrawScope.lens(size: Size, topLeft: Offset = Offset.Zero) {
 
 private val CapsuleTabs = listOf(Tab.HOME, Tab.TRACKS, Tab.LIBRARY, Tab.SETTINGS)
 
+/** The tabs the main pager shows, in dock order. */
+val PagerTabs: List<Tab> get() = CapsuleTabs
+
+/**
+ * While the main pager is on screen: its live position (page + offset fraction), so the lens follows the finger in the
+ * draw phase. Null elsewhere (Search, detail screens): the lens animates on its own.
+ */
+val LocalTabPagerPosition = androidx.compose.runtime.staticCompositionLocalOf<(() -> Float)?> { null }
+
 /**
  * Home, My Music and Settings on one capsule. Expanded: icon over a one-word label, lens behind the selection.
  * Minimized: only the selected tab's icon; tapping it restores the bar. Positions and fades read progress in
@@ -269,6 +278,7 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
     val lensIndex = remember { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
     LaunchedEffect(selectedIndex) { if (selectedIndex >= 0) lensIndex.animateTo(selectedIndex.toFloat(), spring(stiffness = 520f, dampingRatio = Spring.DampingRatioNoBouncy)) }
     val shown = if (selectedIndex >= 0) CapsuleTabs[selectedIndex] else Tab.HOME
+    val pagerPosition = LocalTabPagerPosition.current
     val expandLabel = stringResource(R.string.cd_show_tabs, stringResource(shown.label))
     val inset = with(LocalDensity.current) { DockMetrics.LensInset.toPx() }
     Layout(
@@ -284,7 +294,8 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
                 val pv = p()
                 val n = CapsuleTabs.size
                 val itemW = size.width / n
-                val expanded = Rect(lensIndex.value * itemW + inset, inset, (lensIndex.value + 1) * itemW - inset, size.height - inset)
+                val at = pagerPosition?.invoke()?.coerceIn(0f, (n - 1).toFloat()) ?: lensIndex.value
+                val expanded = Rect(at * itemW + inset, inset, (at + 1) * itemW - inset, size.height - inset)
                 val small = Rect(inset, inset, size.width - inset, size.height - inset)
                 val r = lerpRect(expanded, small, pv)
                 val left = if (layoutDirection == LayoutDirection.Rtl) size.width - r.right else r.left

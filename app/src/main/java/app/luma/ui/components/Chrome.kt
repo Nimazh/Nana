@@ -61,6 +61,11 @@ fun MiniPlayer(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
+    previous: Track? = null,
+    next: Track? = null,
+    /** Swipe the cover and title: left = next, right = previous. Null disables it (e.g. screenshots). */
+    onSwipe: ((Boolean) -> Unit)? = null,
+    reduceMotion: Boolean = false,
 ) {
     val progress = LocalDockProgress.current
     Row(
@@ -71,28 +76,33 @@ fun MiniPlayer(
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.art, track.id, coverModifier.size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
-        // The title always stays visible. As the bar minimizes only the artist fades out, and the title slides to the
-        // vertical centre. Both read the dock progress in layout/draw only, so the animation never recomposes this.
-        Layout(
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            content = {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    track.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
-                )
-            },
-        ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val title = measurables[0].measure(loose)
-            val artist = measurables[1].measure(loose)
-            val height = title.height + artist.height
-            layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-                val p = progress().coerceIn(0f, 1f)
-                val y = (artist.height / 2f * p).toInt()
-                title.placeRelative(0, y)
-                artist.placeRelative(0, title.height + y)
+        // Cover and title swipe together (the play button stays put); the pill clips the neighbour as it slides in.
+        TrackSwipe(track, previous, next, onSwipe ?: {}, Modifier.weight(1f).fillMaxHeight(), enabled = onSwipe != null, reduceMotion = reduceMotion) { t, isCurrent ->
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(t.art, t.id, (if (isCurrent) coverModifier else Modifier).size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
+                // The title always stays visible. As the bar minimizes only the artist fades out, and the title slides to the
+                // vertical centre. Both read the dock progress in layout/draw only, so the animation never recomposes this.
+                Layout(
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    content = {
+                        Text(t.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            t.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
+                        )
+                    },
+                ) { measurables, constraints ->
+                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                    val title = measurables[0].measure(loose)
+                    val artist = measurables[1].measure(loose)
+                    val height = title.height + artist.height
+                    layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                        val p = progress().coerceIn(0f, 1f)
+                        val y = (artist.height / 2f * p).toInt()
+                        title.placeRelative(0, y)
+                        artist.placeRelative(0, title.height + y)
+                    }
+                }
             }
         }
         IconButtonPlain(

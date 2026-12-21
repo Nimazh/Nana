@@ -31,6 +31,9 @@ class AppContainer(context: Context) {
     /** Equalizer and bass boost; attached to the player's audio session by the playback service. */
     val effects = app.luma.playback.AudioEffects()
     val sleepTimer = app.luma.playback.SleepTimer()
+    val profiles = app.luma.profile.ProfileStore(context)
+    /** Optional Google sign-in; Unavailable when this build has no Firebase configuration. Created on first use. */
+    val auth: app.luma.auth.AuthGateway by lazy { app.luma.auth.FirebaseAuthGateway(context) }
 }
 
 class LumaApplication : Application(), ImageLoaderFactory {
