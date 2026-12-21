@@ -59,6 +59,8 @@ class PlaybackService : MediaSessionService() {
 
     @get:VisibleForTesting
     internal val playerForTest: Player get() = player
+    /** Widget command tests connect a MediaController to this exact session (the app's single player). */
+    @VisibleForTesting internal val sessionTokenForTest get() = session!!.token
     @get:VisibleForTesting
     internal val isRestoring: Boolean get() = restoring
 
@@ -189,7 +191,7 @@ class PlaybackService : MediaSessionService() {
             if (events.containsAny(
                     Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
                     Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_PLAYER_ERROR,
-                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
                 )) widgets.onPlayer(p)
             when {
                 // Pausing is when users leave: write immediately so the resume position is exact.

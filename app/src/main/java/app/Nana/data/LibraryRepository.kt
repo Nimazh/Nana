@@ -33,6 +33,12 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
         return ids.mapNotNull { map[it] }
     }
 
+    /** Idempotent like/unlike (widgets send the state they showed, never a blind toggle). */
+    suspend fun setLike(id: String, liked: Boolean) {
+        val now = dao.likeCount(id) > 0
+        if (liked && !now) dao.like(LikeEntity(id, now())) else if (!liked && now) dao.unlike(id)
+    }
+
     suspend fun toggleLike(id: String): Boolean {
         return if (dao.likeCount(id) > 0) { dao.unlike(id); false } else { dao.like(LikeEntity(id, now())); true }
     }

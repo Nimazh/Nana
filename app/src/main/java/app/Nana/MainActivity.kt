@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
             exportBackup = { exportLauncher.launch("nana-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) + ".json") },
             importBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             shareLog = { shareLog() },
+            shareText = { text ->
+                runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
+            },
             openUrl = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
             openSystemEq = { session -> runCatching { systemEqLauncher.launch(app.Nana.playback.AudioEffects.panelIntent(session, packageName)) } },
         )

@@ -62,7 +62,8 @@ class WidgetScreenshotTest {
         frame.layout(0, 0, w, h)
         frame.captureRoboImage("build/outputs/roborazzi/widget8/$name.png")
         // Square, centred, never stretched.
-        val sq = widget.findViewById<View>(R.id.w_square)
+        // The launcher's initial layout fills its cell until Nana's first update arrives (no square to check).
+        val sq = widget.findViewById<View>(R.id.w_square) ?: return widget
         assertTrue("$name visible square ${sq.width}×${sq.height}", kotlin.math.abs(sq.width - sq.height) <= 1)
         assertEquals("$name square side", minOf(px(host.width), px(host.height)).toFloat(), sq.width.toFloat(), 2f)
         val loc = IntArray(2); val hl = IntArray(2); sq.getLocationInWindow(loc); hostView.getLocationInWindow(hl)
@@ -118,4 +119,9 @@ class WidgetScreenshotTest {
         shot("g0${i + 1}_dark_host_${h.width.toInt()}x${h.height.toInt()}", h) { dark(it, track(artKey = art(R.drawable.art_quiet_systems)), h) }
         shot("g1${i + 1}_record_host_${h.width.toInt()}x${h.height.toInt()}", h) { record(it, track(), RecordLayout.SPIN, h) }
     } }
+
+    // ---- 0.9.3: never blank ----
+    @Test fun f01_loadingLayout() { shot("f01_initial_loading_layout", S2) { RemoteViews(it.packageName, R.layout.widget_loading) } }
+    @Test fun f02_fallbackDark() { shot("f02_static_fallback_dark", S2) { WidgetRender.fallbackViews(it, WidgetKind.DARK, 3, track(), listOf(S2)) } }
+    @Test fun f03_fallbackEmpty() { shot("f03_static_fallback_nothing_played", S2) { WidgetRender.fallbackViews(it, WidgetKind.RECORD, 4, null, listOf(S2)) } }
 }

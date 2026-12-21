@@ -506,4 +506,19 @@
     <string name="cd_selected">Selected</string>
     <string name="cd_profile_picture">Profile picture of %1$s</string>
     <string name="cd_swipe_tracks">Swipe left for next song, right for previous</string>
+    <string name="widget_diag_title">Diagnostics</string>
+    <string name="widget_diag_footer">Kept on this phone, at most 200 lines, without song titles, file paths or account details. Shared only when you tap Share.</string>
+    <string name="widget_diag_installed">Widgets on the home screen</string>
+    <string name="widget_diag_installed_value">Spinning Record %1$d · Dark Player %2$d</string>
+    <string name="widget_diag_last_update">Last successful update</string>
+    <string name="widget_diag_last_action">Last widget action</string>
+    <string name="widget_diag_service">Playback service</string>
+    <string name="widget_diag_service_connected">Connected</string>
+    <string name="widget_diag_service_idle">Not running</string>
+    <string name="widget_diag_last_error">Last rendering error</string>
+    <string name="widget_diag_never">Never</string>
+    <string name="widget_diag_none">None</string>
+    <string name="widget_diag_refresh">Refresh all widgets</string>
+    <string name="widget_diag_share">Share widget diagnostics</string>
+    <string name="widget_diag_refreshed">Widgets refreshed</string>
 </resources>

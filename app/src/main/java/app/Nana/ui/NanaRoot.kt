@@ -63,6 +63,7 @@ class ActivityActions(
     val exportBackup: () -> Unit = {},
     val importBackup: () -> Unit = {},
     val shareLog: () -> Unit = {},
+    val shareText: (String) -> Unit = {},
     val openUrl: (String) -> Unit = {},
     val openSystemEq: (Int) -> Unit = {},
 )
@@ -446,8 +447,10 @@ private fun rememberSettingsState(vm: NanaViewModel, lib: LibraryState, access: 
     val profileUi by vm.profileUi.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val now = vm.currentTrack(lib, player)
+    var widgetDiag by remember { mutableStateOf<app.Nana.widget.WidgetDiagnostics.Snapshot?>(null) }
+    LaunchedEffect(vm.widgetDiagVersion, player.connected) { widgetDiag = withContext(Dispatchers.IO) { app.Nana.widget.WidgetDiagnostics.snapshot(ctx) } }
     return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes,
-        widgets = widgets, profile = profileUi, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
+        widgets = widgets, widgetDiag = widgetDiag, playerConnected = player.connected, profile = profileUi, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
         nowPositionMs = remember(now?.id, player.isPlaying) { vm.position.value })
 }
 
@@ -461,6 +464,8 @@ private fun rememberSettingsActions(vm: NanaViewModel, actions: ActivityActions)
             onOpenProfile = { vm.push(Route.Profile) },
             onWidgets = { f -> vm.updateWidgets(f) },
             onWidgetsReset = { vm.resetWidgets() },
+            onRefreshWidgets = { vm.refreshWidgets() },
+            onShareWidgetDiagnostics = { actions.shareText(app.Nana.widget.WidgetDiagnostics.report(ctx)) },
             onName = vm::setName, onGrant = actions.requestAccess, onRescan = { vm.rescan(manual = true) }, onOpenAppSettings = actions.openAppSettings,
             onImport = actions.importFiles, onShowDemo = vm::setShowDemo, onReduceMotion = vm::setReduceMotion, onGlass = vm::setGlass,
             onAccent = { a, h -> vm.setAccent(a, h) }, onBackground = vm::setBackground, onPerfOverlay = vm::setPerfOverlay,

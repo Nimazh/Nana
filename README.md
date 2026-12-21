@@ -181,3 +181,8 @@ Two square home-screen widgets: Dark Player (cover behind a dark overlay, like, 
 ## 0.9.0
 
 Profile with 12 pixel-art avatars or your own cropped photo; optional Sign in with Google (Credential Manager + Firebase, setup in docs/FIREBASE_SETUP.md; guest-only without google-services.json); swipe the cover or mini-player to change songs; swipe between Home, Tracks, My Music and Settings.
+
+
+## 0.9.3
+
+Widget repair: buttons go through Nana's own receiver and a MediaController on PlaybackService (previous/next now work), never-blank loading and fallback layouts, bounded bitmap payloads, serialized latest-state updates, Settings › Widgets › Diagnostics. Details: docs/WIDGETS_0.9.3.md.

@@ -486,4 +486,16 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/p11_now_playing_mid_swipe.png")
         cover.performTouchInput { up() }
     }
+
+    @Test fun s93_widgetDiagnostics() {
+        val now = System.currentTimeMillis()
+        val diag = app.Nana.widget.WidgetDiagnostics.Snapshot(1, 1, now - 42_000, "dark #12 DARK/full 170dp 642 KB", now - 65_000, "next on #12 → done",
+            0L, null, now - 65_000, "connected in 38 ms")
+        shot("93_settings_widget_diagnostics") {
+            AppChrome(Tab.SETTINGS, {}, null, false, {}, {}) { pad ->
+                val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+                SettingsDetail(SettingsPage.WIDGETS, settingsState(Prefs()).copy(widgetDiag = diag, playerConnected = true), SettingsActions(), pad, listState = list)
+            }
+        }
+    }
 }

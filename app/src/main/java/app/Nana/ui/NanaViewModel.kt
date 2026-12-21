@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import app.Nana.widget.WidgetRender
 import app.Nana.widget.WidgetSettings
 import app.Nana.widget.WidgetStore
+import app.Nana.widget.WidgetDiagnostics
 
 import android.app.Application
 import android.content.Intent
@@ -313,6 +314,17 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
         WidgetStore.writeSettings(ctx, f(widgetSettings.value))
         WidgetRender.updateAll(ctx)
     }
+
+    /** Settings › Widgets › Diagnostics: re-render every widget now (off the main thread). */
+    fun refreshWidgets() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        val ctx = getApplication<Application>()
+        WidgetStore.read(ctx)   // warms the store
+        WidgetDiagnostics.note(ctx, "manual refresh")
+        WidgetRender.updateAll(ctx)
+        notify(str(R.string.widget_diag_refreshed))
+        widgetDiagVersion++
+    }
+    var widgetDiagVersion by mutableIntStateOf(0)
 
     fun resetWidgets() = updateWidgets { WidgetSettings() }
 

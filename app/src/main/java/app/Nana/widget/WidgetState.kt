@@ -93,6 +93,13 @@ object WidgetStore {
         }
     }
 
+    /** The queue is empty: no stale song may stay on a widget. Per-widget view choices are kept. */
+    suspend fun clear(context: Context) {
+        context.applicationContext.widgetStore.edit { p ->
+            listOf(ID, TITLE, ARTIST, DURATION, POSITION, AT, PLAYING, ART, ERROR, LIKED, SPEED).forEach { p.remove(it) }
+        }
+    }
+
     fun cover(context: Context, appWidgetId: Int): Flow<Boolean> =
         context.applicationContext.widgetStore.data.map { it[coverKey(appWidgetId)] ?: false }.distinctUntilChanged()
     suspend fun isCover(context: Context, appWidgetId: Int) = cover(context, appWidgetId).first()

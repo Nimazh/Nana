@@ -56,6 +56,9 @@ data class SettingsState(
     val logBytes: Long = 0,
     val dynamicColorAvailable: Boolean = Build.VERSION.SDK_INT >= 31,
     val widgets: app.Nana.widget.WidgetSettings = app.Nana.widget.WidgetSettings(),
+    /** Settings › Widgets › Diagnostics (null until loaded off the main thread). */
+    val widgetDiag: app.Nana.widget.WidgetDiagnostics.Snapshot? = null,
+    val playerConnected: Boolean = false,
     val profile: app.Nana.profile.ProfileUi = app.Nana.profile.ProfileUi(name = prefs.userName),
     /** For the widget previews: the real current track, if any. */
     val nowTrack: app.Nana.data.Track? = null,
@@ -69,6 +72,8 @@ class SettingsActions(
     val onOpenProfile: () -> Unit = {},
     val onWidgets: ((app.Nana.widget.WidgetSettings) -> app.Nana.widget.WidgetSettings) -> Unit = {},
     val onWidgetsReset: () -> Unit = {},
+    val onRefreshWidgets: () -> Unit = {},
+    val onShareWidgetDiagnostics: () -> Unit = {},
     val onName: (String) -> Unit = {},
     val onGrant: () -> Unit = {},
     val onRescan: () -> Unit = {},

@@ -1,65 +1,71 @@
 package app.Nana.widget
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import app.Nana.data.Track
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
- * Fed by the playback service (the single source of truth) on media-session events. Writes a small snapshot and
- * updates every widget, at most once per 300 ms. While playing it refreshes the progress line every 30 s; nothing runs
- * while paused, stopped, or when no widget is placed. The time itself ticks in a Chronometer without any updates.
+ * Fed by the playback service (the single source of truth). One serialized, latest-state-wins pipeline:
+ * every player event replaces the pending snapshot (a StateFlow, so nothing emitted before the collector starts is
+ * lost), and a newer snapshot cancels any in-flight artwork/render work for an older one. Track changes and play/pause
+ * are published after a 60 ms debounce, never throttled away. While playing (screen on, widgets placed) a light refresh
+ * moves the progress lines; the time ticks in Chronometers. Nothing runs while paused or without widgets.
  */
 class WidgetUpdater(
-    private val context: Context,
-    /** The service's main-thread scope: the 30 s refresh reads the player there. */
+    context: Context,
+    /** The service's main-thread scope (cancelled with the service): the refresh reads the player there. */
     private val main: CoroutineScope,
     private val resolve: suspend (String) -> Track?,
     private val isLiked: (String) -> Boolean = { false },
 ) {
+    /** [mediaId] empty = the queue is empty. */
     data class Snapshot(val mediaId: String, val title: String, val artist: String, val durationMs: Long, val positionMs: Long,
                         val elapsedAt: Long, val playing: Boolean, val error: Boolean, val liked: Boolean = false, val speed: Float = 1f)
 
-    /** Not tied to the service: the final "paused" write after onDestroy still completes. */
+    private val app = context.applicationContext
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val snapshots = MutableSharedFlow<Snapshot>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val latest = MutableStateFlow<Snapshot?>(null)
+    private val collector: Job = io.launch { latest.filterNotNull().collectLatest { s -> delay(DEBOUNCE_MS); publishSafely(s) } }
     private var ticker: Job? = null
+    private var lastPlayer: Player? = null
+    private val hostWatch: Job = main.launch { WidgetBus.changes.collect { lastPlayer?.let { onPlayer(it) } } }
     @Volatile private var lastTrack: Track? = null
 
-    init { io.launch { snapshots.throttleLatest(THROTTLE_MS).collect { runCatching { publish(it) } } } }
-
-    /** Main thread: called from Player.Listener.onEvents for relevant events. Cheap: reads the player, emits, returns. */
-    fun onPlayer(p: Player, error: Boolean = p.playerError != null) {
-        val item = p.currentMediaItem ?: return
+    private fun snapshot(p: Player, playing: Boolean = p.isPlaying, error: Boolean = p.playerError != null): Snapshot {
+        val item = p.currentMediaItem ?: return Snapshot("", "", "", 0, 0, SystemClock.elapsedRealtime(), false, false)
         val md = item.mediaMetadata
-        snapshots.tryEmit(Snapshot(item.mediaId, md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(),
+        return Snapshot(item.mediaId, md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(),
             p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L, p.currentPosition.coerceAtLeast(0), SystemClock.elapsedRealtime(),
-            p.isPlaying, error, isLiked(item.mediaId), p.playbackParameters.speed))
-        if (p.isPlaying && hasWidgets()) startTicker(p) else stopTicker()
+            playing, error, isLiked(item.mediaId), p.playbackParameters.speed)
     }
 
-    /** The service is going away: show paused at the current position, stop refreshing. */
-    fun onStopped(p: Player) {
-        stopTicker()
-        val item = p.currentMediaItem ?: return
-        val md = item.mediaMetadata
-        val s = Snapshot(item.mediaId, md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(),
-            p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L, p.currentPosition.coerceAtLeast(0), SystemClock.elapsedRealtime(), false, false,
-            isLiked(item.mediaId), p.playbackParameters.speed)
-        io.launch { runCatching { publish(s) } }
+    /** Main thread, from Player.Listener.onEvents: cheap (reads the player, replaces the pending snapshot). */
+    fun onPlayer(p: Player) {
+        lastPlayer = p
+        latest.value = snapshot(p)
+        if (p.isPlaying && WidgetRender.hasAny(app)) startTicker(p) else stopTicker()
     }
 
     /**
-     * While playing, the progress lines are refreshed so the Dark Player's long bar moves in small steps (every
-     * duration/150, 4–15 s); the time itself ticks in Chronometers. At a speed other than 1× the Chronometers can't
-     * keep up, so the time is refreshed every second instead. Only while the screen is on.
+     * The service is going away: the final paused state is authoritative. The collector is cancelled first (so a
+     * pending "playing" snapshot can't land afterwards), then the final state is written, then nothing is left running.
      */
+    fun onStopped(p: Player) {
+        stopTicker(); hostWatch.cancel(); lastPlayer = null
+        val final = snapshot(p, playing = false, error = false)
+        io.launch {
+            collector.cancelAndJoin()
+            withContext(NonCancellable) { publishSafely(final) }
+            io.cancel()
+        }
+    }
+
     private fun startTicker(p: Player) {
         if (ticker?.isActive == true) return
         ticker = main.launch {
@@ -71,22 +77,28 @@ class WidgetUpdater(
         }
     }
 
-    private fun interactive() = runCatching { context.getSystemService(android.os.PowerManager::class.java).isInteractive }.getOrDefault(true)
+    private fun interactive() = runCatching { app.getSystemService(android.os.PowerManager::class.java).isInteractive }.getOrDefault(true)
     private fun stopTicker() { ticker?.cancel(); ticker = null }
 
-    private fun hasWidgets(): Boolean = WidgetRender.hasAny(context)
+    private suspend fun publishSafely(s: Snapshot) {
+        try { publish(s) } catch (c: CancellationException) { throw c } catch (t: Throwable) {
+            WidgetDiagnostics.error(app, null, -1, "publish", null, if (s.mediaId.isEmpty()) "empty" else if (s.playing) "playing" else "paused", null, t, null)
+        }
+    }
 
     private suspend fun publish(s: Snapshot) {
-        val t = lastTrack?.takeIf { it.id == s.mediaId } ?: runCatching { resolve(s.mediaId) }.getOrNull()?.also { lastTrack = it }
-        val state = toState(s, t)
-        WidgetStore.write(context, state)
-        if (hasWidgets()) WidgetRender.updateAll(context)
-        WidgetPreviews.publishOnce(context, state)
+        if (s.mediaId.isEmpty()) {
+            WidgetStore.clear(app)
+        } else {
+            val t = lastTrack?.takeIf { it.id == s.mediaId } ?: runCatching { resolve(s.mediaId) }.getOrNull()?.also { lastTrack = it }
+            WidgetStore.write(app, toState(s, t))
+        }
+        if (WidgetRender.hasAny(app)) WidgetRender.updateAll(app)
+        WidgetStore.read(app)?.let { WidgetPreviews.publishOnce(app, it) }
     }
 
     companion object {
-        const val THROTTLE_MS = 300L
-        const val REFRESH_MS = 30_000L
+        const val DEBOUNCE_MS = 60L
 
         fun refreshInterval(durationMs: Long, speed: Float): Long =
             if (kotlin.math.abs(speed - 1f) > 0.01f) 1_000L else (durationMs / 150).coerceIn(4_000L, 15_000L)

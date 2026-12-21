@@ -35,13 +35,6 @@ object WidgetIntents {
     const val ACTION_TOGGLE_LIKE = "app.Nana.widget.TOGGLE_LIKE"
     const val EXTRA_TRACK = "app.Nana.widget.TRACK"
 
-    /** Media-button broadcast to Media3's MediaButtonReceiver: works with Nana closed and resumes after a reboot. */
-    fun mediaButton(context: Context, keyCode: Int): Intent = Intent(Intent.ACTION_MEDIA_BUTTON)
-        .setComponent(ComponentName(context.packageName, "androidx.media3.session.MediaButtonReceiver"))
-        .setPackage(context.packageName)
-        .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        .setData(Uri.parse("nana-widget://media/$keyCode"))
-
     fun openNowPlaying(context: Context): Intent = Intent(context, MainActivity::class.java)
         .setAction("app.Nana.action.OPEN_NOW_PLAYING")
         .putExtra(EXTRA_OPEN_NOW_PLAYING, true)
@@ -124,9 +117,90 @@ object WidgetRender {
 
     fun hasAny(context: Context) = ids(context, WidgetKind.RECORD).isNotEmpty() || ids(context, WidgetKind.DARK).isNotEmpty()
 
+    /** Every placed widget; each one fails (and falls back) on its own, and failures are recorded, never swallowed. */
     suspend fun updateAll(context: Context) {
-        ids(context, WidgetKind.RECORD).forEach { runCatching { updateRecord(context, it) } }
-        ids(context, WidgetKind.DARK).forEach { runCatching { updateDark(context, it) } }
+        for ((kind, id) in ids(context, WidgetKind.RECORD).map { WidgetKind.RECORD to it } + ids(context, WidgetKind.DARK).map { WidgetKind.DARK to it }) {
+            try { if (kind == WidgetKind.RECORD) updateRecord(context, id) else updateDark(context, id) }
+            catch (c: kotlinx.coroutines.CancellationException) { throw c }
+            catch (t: Throwable) { WidgetDiagnostics.error(context, kind, id, "update", null, null, null, t, null) }
+        }
+    }
+
+    // ------------------------------------------------------------------ safe rendering
+
+    /** Bitmap sizes per attempt. FULL keeps the design; REDUCED is the low-memory retry (no host-side motion). */
+    enum class RenderQuality(val cap: Int, val transitionCap: Int) { FULL(400, 340), REDUCED(220, 220) }
+
+    /** Distinct bitmaps one update sends (all size variants share them). Kept well under launcher and binder limits. */
+    const val BITMAP_BUDGET = 1_300_000L
+
+    /** Tests can make a render attempt fail to exercise the fallbacks. */
+    @Volatile var failureHook: ((WidgetKind, RenderQuality) -> Unit)? = null
+
+    class Plan(val views: RemoteViews, val layout: String, val bitmaps: Set<Bitmap>, val after: suspend () -> Unit = {}) {
+        val bytes: Long get() = bitmaps.sumOf { it.allocationByteCount.toLong() }
+    }
+
+    private fun bitmapLedger(): MutableSet<Bitmap> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+
+    fun category(m: WidgetModel) = when (m.kind) { WidgetModel.Kind.EMPTY -> "empty"; WidgetModel.Kind.ERROR -> "error"; else -> if (m.playing) "playing" else "paused" }
+
+    /**
+     * FULL → REDUCED → static fallback. A failed build, an over-budget payload or a rejected update never leaves the
+     * widget blank: the last step is a bitmap-free layout that still plays, pauses, skips and opens Nana.
+     */
+    private suspend fun safePush(context: Context, kind: WidgetKind, id: Int, sizes: List<SizeF>, state: String, build: suspend (RenderQuality) -> Plan): Boolean {
+        val mgr = AppWidgetManager.getInstance(context)
+        val sideDp = sizes.maxOf { SquareGeometry.side(it) }.toInt()
+        for (q in RenderQuality.entries) {
+            var stage = "build"; var layout: String? = null
+            try {
+                val plan = build(q); layout = plan.layout
+                stage = "budget"
+                val bytes = plan.bytes
+                if (bytes > BITMAP_BUDGET && q != RenderQuality.entries.last()) {
+                    WidgetDiagnostics.note(context, "${kind.name.lowercase()} #$id ${plan.layout} over budget (${bytes / 1024} KB) at ${q.name.lowercase()}")
+                    continue
+                }
+                stage = "push"
+                mgr.updateAppWidget(id, plan.views)
+                plan.after()
+                WidgetDiagnostics.success(context, kind, id, "${plan.layout}/${q.name.lowercase()}", sideDp, bytes)
+                return true
+            } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (t: Throwable) {
+                WidgetDiagnostics.error(context, kind, id, stage, layout, state, "${sideDp}dp", t, null)
+            }
+        }
+        return try {
+            mgr.updateAppWidget(id, fallbackViews(context, kind, id, WidgetStore.read(context), sizes))
+            WidgetDiagnostics.note(context, "${kind.name.lowercase()} #$id static fallback shown")
+            true
+        } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (t: Throwable) {
+            WidgetDiagnostics.error(context, kind, id, "fallback", "FALLBACK", state, "${sideDp}dp", t, false)
+            false
+        }
+    }
+
+    /** No bitmaps, no animations, no API-31-only calls: title, artist, previous / play-pause / next, tap to open. */
+    fun fallbackViews(context: Context, kind: WidgetKind, id: Int, state: WidgetState?, sizes: List<SizeF>): RemoteViews {
+        val density = context.resources.displayMetrics.density
+        val m = WidgetMapping.model(state, SystemClock.elapsedRealtime(), widgetLabels(context))
+        return SquareGeometry.assemble(sizes) { size ->
+            RemoteViews(context.packageName, R.layout.widget_fallback).apply {
+                val pad = SquareGeometry.padding(size, density)
+                setViewPadding(R.id.w_root, pad[0], pad[1], pad[2], pad[3])
+                setTextViewText(R.id.w_title, m.title)
+                setTextViewText(R.id.w_artist, if (m.kind == WidgetModel.Kind.EMPTY) context.getString(R.string.app_name) else m.artist)
+                setImageViewResource(R.id.w_play, if (m.playing) R.drawable.ic_wd_pause else R.drawable.ic_wd_play)
+                setContentDescription(R.id.w_play, context.getString(if (m.playing) R.string.cd_pause else R.string.cd_play))
+                setOnClickPendingIntent(R.id.w_play, WidgetActions.pending(context, if (m.playing) WidgetCommand.PAUSE else WidgetCommand.PLAY, id))
+                setOnClickPendingIntent(R.id.w_prev, WidgetActions.pending(context, WidgetCommand.PREVIOUS, id))
+                setOnClickPendingIntent(R.id.w_next, WidgetActions.pending(context, WidgetCommand.NEXT, id))
+                setOnClickPendingIntent(R.id.w_open, WidgetIntents.pActivity(context, id * 16 + 3,
+                    if (m.kind == WidgetModel.Kind.EMPTY) WidgetIntents.openApp(context) else WidgetIntents.openNowPlaying(context)))
+                setContentDescription(R.id.w_open, m.description)
+            }
+        }
     }
 
     /** Host-side motion needs Android 12 (sizes and margins at runtime); also off in battery saver or with animations removed. */
@@ -178,42 +252,51 @@ object WidgetRender {
 
     // ------------------------------------------------------------------ Spinning Record
 
-    suspend fun updateRecord(context: Context, id: Int, transition: RecordLayout? = null) {
+    suspend fun updateRecord(context: Context, id: Int, transition: RecordLayout? = null, force: Boolean = false) {
+        // An ordinary refresh must not interrupt a cover transition the launcher is animating right now.
+        if (!force && transition == null && RecordCover.inTransition(id)) return
         val mgr = AppWidgetManager.getInstance(context)
+        val sizes = SquareGeometry.hostSizes(mgr.getAppWidgetOptions(id))
         val state = WidgetStore.read(context)
         val settings = WidgetStore.readSettings(context)
         val coverMode = WidgetStore.isCover(context, id)
         val now = SystemClock.elapsedRealtime()
         val m = WidgetMapping.model(state, now, widgetLabels(context))
         val mem = WidgetStore.spinMemory(context, id)
-        val layout = chooseRecordLayout(transition, coverMode, state != null, m.playing, motionAllowed(context), settings, mem?.layout)
-        val angleNow = currentAngle(mem, now)
-        // Pre-rotation of the disc bitmap: unchanged while the launcher keeps the same layout (it only re-applies), so the
-        // running animation never jumps; chosen anew when the layout changes so the new animation starts where the old one was.
-        val same = mem?.layout == layout.code
-        val bucket = toCoverBucket(angleNow)
-        val pre = when (layout) {
-            RecordLayout.SPIN -> if (same) mem!!.angle else angleNow
-            RecordLayout.STILL -> if (same) mem!!.angle else angleNow + 24f
-            RecordLayout.QUIET -> if (same) mem!!.angle else angleNow
-            RecordLayout.TO_COVER -> 360f - 30f * (bucket + 1)
-            else -> 0f
+        safePush(context, WidgetKind.RECORD, id, sizes, category(m)) { q ->
+            // Reduced quality drops host-side motion: a still record or cover is always the safe state.
+            val chosen = chooseRecordLayout(transition, coverMode, state != null, m.playing, motionAllowed(context), settings, mem?.layout)
+            val layout = if (q == RenderQuality.FULL) chosen else if (chosen in setOf(RecordLayout.COVER, RecordLayout.TO_COVER, RecordLayout.FB_TO_COVER) && state != null) RecordLayout.COVER else RecordLayout.QUIET
+            val angleNow = currentAngle(mem, now)
+            // Pre-rotation of the disc bitmap: unchanged while the launcher keeps the same layout (it only re-applies), so the
+            // running animation never jumps; chosen anew when the layout changes so the new animation starts where the old one was.
+            val same = mem?.layout == layout.code
+            val bucket = toCoverBucket(angleNow)
+            val pre = when (layout) {
+                RecordLayout.SPIN -> if (same) mem!!.angle else angleNow
+                RecordLayout.STILL -> if (same) mem!!.angle else angleNow + 24f
+                RecordLayout.QUIET -> if (same) mem!!.angle else angleNow
+                RecordLayout.TO_COVER -> 360f - 30f * (bucket + 1)
+                else -> 0f
+            }
+            val ledger = bitmapLedger()
+            val views = recordViews(context, id, state, settings, layout, pre, bucket, sizes, now, q, ledger)
+            Plan(views, layout.name, ledger) { if (!same) WidgetStore.setSpinMemory(context, id, SpinMemory(layout.code, pre % 360f, now)) }
         }
-        val views = recordViews(context, id, state, settings, layout, pre, bucket, SquareGeometry.hostSizes(mgr.getAppWidgetOptions(id)), now)
-        mgr.updateAppWidget(id, views)
-        if (!same) WidgetStore.setSpinMemory(context, id, SpinMemory(layout.code, pre % 360f, now))
     }
 
     suspend fun recordViews(context: Context, id: Int, state: WidgetState?, settings: WidgetSettings, layout: RecordLayout, angle: Float,
-                            bucket: Int, sizes: List<SizeF>, now: Long = SystemClock.elapsedRealtime()): RemoteViews {
+                            bucket: Int, sizes: List<SizeF>, now: Long = SystemClock.elapsedRealtime(),
+                            quality: RenderQuality = RenderQuality.FULL, ledger: MutableSet<Bitmap>? = null): RemoteViews {
+        failureHook?.invoke(WidgetKind.RECORD, quality)
         val density = context.resources.displayMetrics.density
         val maxSide = sizes.maxOf { SquareGeometry.side(it) }
-        val px = (maxSide * density).roundToInt().coerceIn(96, RecordArt.MAX_PX)
+        val transitional = layout == RecordLayout.TO_COVER || layout == RecordLayout.TO_RECORD
+        val px = (maxSide * density).roundToInt().coerceIn(96, if (transitional) quality.transitionCap else quality.cap)
         val dark = isDark(context, settings.recordTheme)
         val m = WidgetMapping.model(state, now, widgetLabels(context))
         val cover = RecordArt.cover(context, state?.artKey)
         val radius = radiusFrac(context, maxSide, RecordArt.RECORD_RADIUS)
-        val card = RecordArt.card(px, dark, radius)
         val shadow = RecordArt.shadow(px, dark)
         val disc = when (layout) {
             RecordLayout.QUIET, RecordLayout.FB_TO_COVER -> RecordArt.cutDisc(cover, state?.artKey, px, angle, context, radius)
@@ -226,6 +309,7 @@ object WidgetRender {
         val muted = if (dark) 0xFF8E8E93.toInt() else 0xFF737377.toInt()
         val progressBmp = RecordArt.progress((px * 0.087f).roundToInt().coerceAtLeast(24), (px * 0.010f).roundToInt().coerceAtLeast(3), m.progress,
             if (dark) 0xFFEDEDEF.toInt() else 0xFF242426.toInt(), if (dark) 0x33FFFFFF else 0x2E000000)
+        ledger?.let { l -> listOfNotNull(shadow, disc, coverBmp, progressBmp).forEach { l.add(it) } }
         val layoutId = when (layout) {
             RecordLayout.SPIN -> R.layout.widget_record_spin
             RecordLayout.STILL -> R.layout.widget_record_still
@@ -245,10 +329,11 @@ object WidgetRender {
                 if (layout == RecordLayout.COVER) {
                     setImageViewBitmap(R.id.w_cover, coverBmp)
                     setContentDescription(R.id.w_cover, context.getString(R.string.widget_show_record))
-                    setOnClickPendingIntent(R.id.w_cover, WidgetIntents.pBroadcast(context, id * 16 + 1, WidgetIntents.toggleCover(context, id)))
+                    setOnClickPendingIntent(R.id.w_cover, WidgetActions.pending(context, WidgetCommand.TOGGLE_COVER, id))
                     return@apply
                 }
-                setImageViewBitmap(R.id.w_card, card)
+                // The card is a drawable resource (no bitmap); Android 12+ clips it to the proportional outline.
+                setImageViewResource(R.id.w_card, if (dark) R.drawable.w_card_dark else R.drawable.w_card_light)
                 setImageViewBitmap(R.id.w_shadow, shadow)
                 when (layout) {
                     RecordLayout.SPIN -> { setImageViewBitmap(R.id.w_disc_a, disc); setImageViewBitmap(R.id.w_disc_b, disc); sizeDisc(this, R.id.w_disc_holder, side) }
@@ -257,9 +342,9 @@ object WidgetRender {
                     else -> setImageViewBitmap(R.id.w_disc, disc)
                 }
                 if (coverBmp != null) setImageViewBitmap(R.id.w_cover, coverBmp)
-                recordTexts(this, context, id, m, side * fontScale, text, muted, progressBmp, now)
+                recordTexts(this, context, id, m, side * fontScale, text, muted, progressBmp, now, hasState = state != null)
                 if (layout == RecordLayout.TO_COVER || layout == RecordLayout.FB_TO_COVER) {
-                    setOnClickPendingIntent(R.id.w_cover, WidgetIntents.pBroadcast(context, id * 16 + 1, WidgetIntents.toggleCover(context, id)))
+                    setOnClickPendingIntent(R.id.w_cover, WidgetActions.pending(context, WidgetCommand.TOGGLE_COVER, id))
                 }
             }
         }
@@ -273,7 +358,7 @@ object WidgetRender {
         rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_TOP, -side * RecordArt.DISC_SHIFT, TypedValue.COMPLEX_UNIT_DIP)
     }
 
-    private fun recordTexts(rv: RemoteViews, context: Context, id: Int, m: WidgetModel, s: Float, text: Int, muted: Int, progress: Bitmap, now: Long) {
+    private fun recordTexts(rv: RemoteViews, context: Context, id: Int, m: WidgetModel, s: Float, text: Int, muted: Int, progress: Bitmap, now: Long, hasState: Boolean) {
         rv.setTextViewText(R.id.w_artist, m.artist); rv.setTextColor(R.id.w_artist, muted)
         rv.setTextViewTextSize(R.id.w_artist, TypedValue.COMPLEX_UNIT_DIP, s * 0.048f)
         rv.setTextViewText(R.id.w_title, m.title); rv.setTextColor(R.id.w_title, if (m.kind == WidgetModel.Kind.ERROR) muted else text)
@@ -281,9 +366,11 @@ object WidgetRender {
         rv.setImageViewResource(R.id.w_glyph, if (m.playing) R.drawable.ic_widget_wave else R.drawable.ic_widget_pause)
         rv.setInt(R.id.w_glyph, "setColorFilter", muted)
         rv.setContentDescription(R.id.w_glyph, context.getString(if (m.playing) R.string.cd_pause else R.string.cd_play))
-        rv.setOnClickPendingIntent(R.id.w_glyph, WidgetIntents.pBroadcast(context, id * 16 + 2, WidgetIntents.mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
-        rv.setContentDescription(R.id.w_tap_disc, context.getString(R.string.widget_toggle_cover))
-        rv.setOnClickPendingIntent(R.id.w_tap_disc, WidgetIntents.pBroadcast(context, id * 16 + 1, WidgetIntents.toggleCover(context, id)))
+        rv.setOnClickPendingIntent(R.id.w_glyph, WidgetActions.pending(context, if (m.playing) WidgetCommand.PAUSE else WidgetCommand.PLAY, id))
+        rv.setContentDescription(R.id.w_tap_disc, context.getString(if (hasState) R.string.widget_toggle_cover else R.string.widget_tap_to_open))
+        // Nothing played yet: the record opens Nana directly (an activity PendingIntent, no background start).
+        rv.setOnClickPendingIntent(R.id.w_tap_disc, if (hasState) WidgetActions.pending(context, WidgetCommand.TOGGLE_COVER, id)
+            else WidgetIntents.pActivity(context, id * 16 + 3, WidgetIntents.openApp(context)))
         rv.setContentDescription(R.id.w_meta, m.description)
         rv.setOnClickPendingIntent(R.id.w_meta, WidgetIntents.pActivity(context, id * 16 + 3,
             if (m.kind == WidgetModel.Kind.EMPTY) WidgetIntents.openApp(context) else WidgetIntents.openNowPlaying(context)))
@@ -309,19 +396,28 @@ object WidgetRender {
 
     suspend fun updateDark(context: Context, id: Int) {
         val mgr = AppWidgetManager.getInstance(context)
-        mgr.updateAppWidget(id, darkViews(context, id, WidgetStore.read(context), SquareGeometry.hostSizes(mgr.getAppWidgetOptions(id))))
+        val sizes = SquareGeometry.hostSizes(mgr.getAppWidgetOptions(id))
+        val state = WidgetStore.read(context)
+        val m = WidgetMapping.model(state, SystemClock.elapsedRealtime(), widgetLabels(context))
+        safePush(context, WidgetKind.DARK, id, sizes, category(m)) { q ->
+            val ledger = bitmapLedger()
+            Plan(darkViews(context, id, state, sizes, quality = q, ledger = ledger), "DARK", ledger)
+        }
     }
 
-    suspend fun darkViews(context: Context, id: Int, state: WidgetState?, sizes: List<SizeF>, now: Long = SystemClock.elapsedRealtime()): RemoteViews {
+    suspend fun darkViews(context: Context, id: Int, state: WidgetState?, sizes: List<SizeF>, now: Long = SystemClock.elapsedRealtime(),
+                          quality: RenderQuality = RenderQuality.FULL, ledger: MutableSet<Bitmap>? = null): RemoteViews {
+        failureHook?.invoke(WidgetKind.DARK, quality)
         val density = context.resources.displayMetrics.density
         val maxSide = sizes.maxOf { SquareGeometry.side(it) }
-        val px = (maxSide * density).roundToInt().coerceIn(96, RecordArt.MAX_PX)
+        val px = (maxSide * density).roundToInt().coerceIn(96, quality.cap)
         val m = WidgetMapping.model(state, now, widgetLabels(context))
         val cover = RecordArt.cover(context, state?.artKey)
         val radius = radiusFrac(context, maxSide, RecordArt.DARK_RADIUS)
         val bg = RecordArt.darkBackground(cover, state?.artKey, px, radius)
         val thumb = RecordArt.thumb(cover, state?.artKey, (px * 0.13f).roundToInt(), context)
         val progress = RecordArt.progress((px * 0.79f).roundToInt(), (px * 0.014f).roundToInt().coerceAtLeast(3), m.progress, 0xFFFFFFFF.toInt(), 0x40FFFFFF)
+        ledger?.let { l -> l.add(bg); l.add(thumb); l.add(progress) }
         val fontScale = context.resources.configuration.fontScale.coerceIn(1f, 1.25f)
         val track = m.kind != WidgetModel.Kind.EMPTY
         return SquareGeometry.assemble(sizes) { size ->
@@ -345,7 +441,8 @@ object WidgetRender {
                 if (state != null) {
                     setImageViewResource(R.id.w_heart, if (m.liked) R.drawable.ic_wd_heart else R.drawable.ic_wd_heart_outline)
                     setContentDescription(R.id.w_heart, context.getString(if (m.liked) R.string.cd_unlike else R.string.cd_like))
-                    setOnClickPendingIntent(R.id.w_heart, WidgetIntents.pBroadcast(context, id * 16 + 4, WidgetIntents.toggleLike(context, state.trackId)))
+                    // Explicit like/unlike for this exact track (validated against the current track on receipt).
+                    setOnClickPendingIntent(R.id.w_heart, WidgetActions.pending(context, if (m.liked) WidgetCommand.UNLIKE else WidgetCommand.LIKE, id, state.trackId))
                 }
                 setViewVisibility(R.id.w_time, if (m.kind == WidgetModel.Kind.TRACK) View.VISIBLE else View.INVISIBLE)
                 val runs = m.playing && abs(m.speed - 1f) < 0.01f
@@ -362,9 +459,11 @@ object WidgetRender {
                 setContentDescription(R.id.w_play, context.getString(if (m.playing) R.string.cd_pause else R.string.cd_play))
                 setContentDescription(R.id.w_prev, context.getString(R.string.cd_previous))
                 setContentDescription(R.id.w_next, context.getString(R.string.cd_next))
-                setOnClickPendingIntent(R.id.w_play, WidgetIntents.pBroadcast(context, id * 16 + 5, WidgetIntents.mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
-                setOnClickPendingIntent(R.id.w_prev, WidgetIntents.pBroadcast(context, id * 16 + 6, WidgetIntents.mediaButton(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)))
-                setOnClickPendingIntent(R.id.w_next, WidgetIntents.pBroadcast(context, id * 16 + 7, WidgetIntents.mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)))
+                // Explicit commands to Nana's own receiver → MediaController on PlaybackService (not MediaButtonReceiver,
+                // which drops previous/next on API 26+ and forces a foreground start for play/pause).
+                setOnClickPendingIntent(R.id.w_play, WidgetActions.pending(context, if (m.playing) WidgetCommand.PAUSE else WidgetCommand.PLAY, id))
+                setOnClickPendingIntent(R.id.w_prev, WidgetActions.pending(context, WidgetCommand.PREVIOUS, id))
+                setOnClickPendingIntent(R.id.w_next, WidgetActions.pending(context, WidgetCommand.NEXT, id))
             }
         }
     }

@@ -108,22 +108,25 @@ class WidgetTest {
     }
 
     @Test fun actionIntents() {
-        for ((key, name) in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play/pause", KeyEvent.KEYCODE_MEDIA_PREVIOUS to "previous", KeyEvent.KEYCODE_MEDIA_NEXT to "next")) {
-            val i = WidgetIntents.mediaButton(ctx, key)
-            assertEquals(name, Intent.ACTION_MEDIA_BUTTON, i.action)
-            assertEquals("androidx.media3.session.MediaButtonReceiver", i.component!!.className)
-            @Suppress("DEPRECATION") assertEquals(key, i.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)!!.keyCode)
+        // Widget buttons go to Nana's own explicit receiver, one PendingIntent identity per widget and action.
+        for (c in WidgetCommand.entries) {
+            val i = WidgetActions.intent(ctx, c, 5, "ms:1")
+            assertEquals(WidgetActionReceiver::class.java.name, i.component!!.className)
+            assertEquals(c, WidgetActions.parse(i))
         }
-        assertNotEquals("distinct PendingIntents", WidgetIntents.mediaButton(ctx, KeyEvent.KEYCODE_MEDIA_NEXT).data, WidgetIntents.mediaButton(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS).data)
+        assertNotEquals(WidgetActions.intent(ctx, WidgetCommand.NEXT, 5).data, WidgetActions.intent(ctx, WidgetCommand.PREVIOUS, 5).data)
+        assertNotEquals("per widget", WidgetActions.intent(ctx, WidgetCommand.NEXT, 5).data, WidgetActions.intent(ctx, WidgetCommand.NEXT, 6).data)
+        assertNotEquals("per track", WidgetActions.intent(ctx, WidgetCommand.LIKE, 5, "a").data, WidgetActions.intent(ctx, WidgetCommand.LIKE, 5, "b").data)
+        val codes = (1..50).flatMap { id -> WidgetCommand.entries.map { WidgetActions.requestCode(id, it) } }
+        assertEquals("no request-code collisions", codes.size, codes.toSet().size)
         val open = WidgetIntents.openNowPlaying(ctx)
         assertEquals(MainActivity::class.java.name, open.component!!.className)
         assertTrue(open.getBooleanExtra(WidgetIntents.EXTRA_OPEN_NOW_PLAYING, false))
         assertTrue(open.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
         @Suppress("DEPRECATION") val info = ctx.packageManager.getActivityInfo(open.component!!, 0)
         assertEquals("one task: singleTop", ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
-        // The media-button receiver Nana declares handles the broadcast (and playback resumption) with Nana closed.
-        val receivers = ctx.packageManager.queryBroadcastReceivers(WidgetIntents.mediaButton(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE), 0)
-        assertTrue(receivers.any { it.activityInfo.name == "androidx.media3.session.MediaButtonReceiver" })
+        val receivers = ctx.packageManager.queryBroadcastReceivers(WidgetActions.intent(ctx, WidgetCommand.PLAY, 1), 0)
+        assertTrue("declared, not exported", receivers.any { it.activityInfo.name == WidgetActionReceiver::class.java.name && !it.activityInfo.exported })
     }
 
     // ---- 0.8.0: square widgets, motion choices ----
@@ -178,9 +181,9 @@ class WidgetTest {
         val m = WidgetMapping.model(state().copy(speed = 2f, liked = true), now, labels)
         assertEquals("2 s at 2× = 4 s of song", 80_000, m.positionMs)
         assertTrue(m.liked)
-        val like = WidgetIntents.toggleLike(ctx, "ms:7")
-        assertEquals(WidgetIntents.ACTION_TOGGLE_LIKE, like.action); assertEquals("ms:7", like.getStringExtra(WidgetIntents.EXTRA_TRACK))
-        assertNotEquals(WidgetIntents.toggleCover(ctx, 1).data, WidgetIntents.toggleCover(ctx, 2).data)
+        val like = WidgetActions.intent(ctx, WidgetCommand.LIKE, 3, "ms:7")
+        assertEquals(WidgetCommand.LIKE, WidgetActions.parse(like)); assertEquals("ms:7", like.getStringExtra(WidgetActions.EXTRA_TRACK))
+        assertNotEquals(WidgetActions.intent(ctx, WidgetCommand.TOGGLE_COVER, 1).data, WidgetActions.intent(ctx, WidgetCommand.TOGGLE_COVER, 2).data)
     }
 
     @Test fun likeOnlyTouchesTheCurrentTrack() = runBlocking {

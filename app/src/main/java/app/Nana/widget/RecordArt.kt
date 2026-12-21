@@ -141,7 +141,7 @@ object RecordArt {
 
     /** Soft diffused shadow under the disc's lower edge (static: it must not turn with the disc). */
     fun shadow(px: Int, dark: Boolean): Bitmap = cached("shadow:$px:$dark") {
-        val s = maxOf(64, px / 2)
+        val s = maxOf(48, px / 4)   // blurred anyway: a small bitmap keeps the payload low
         val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(b); val cx = s / 2f; val cy = s * (DISC_CENTER + 0.03f); val r = s / 2f
         c.drawCircle(cx, cy, r * 0.97f, Paint(AA).apply {

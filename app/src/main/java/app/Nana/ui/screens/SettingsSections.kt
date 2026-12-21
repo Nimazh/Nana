@@ -355,6 +355,32 @@ private fun LazyListScope.widgets(s: SettingsState, a: SettingsActions) {
     item { SettingsGroup(null) {
         app.Nana.ui.components.PillButton(stringResource(R.string.widget_reset), a.onWidgetsReset, primary = false, modifier = Modifier.padding(16.dp))
     } }
+    item { SettingsGroup(stringResource(R.string.widget_diag_title), footer = stringResource(R.string.widget_diag_footer)) {
+        val d = s.widgetDiag
+        val fmt = remember { java.text.SimpleDateFormat("d MMM, HH:mm:ss", java.util.Locale.getDefault()) }
+        fun at(ms: Long) = if (ms == 0L) null else fmt.format(java.util.Date(ms))
+        val never = stringResource(R.string.widget_diag_never)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DiagRow(stringResource(R.string.widget_diag_installed), d?.let { stringResource(R.string.widget_diag_installed_value, it.installedRecord, it.installedDark) } ?: "…")
+            DiagRow(stringResource(R.string.widget_diag_last_update), d?.let { at(it.lastSuccessAt)?.let { t -> "$t · ${it.lastSuccess.orEmpty()}" } } ?: never)
+            DiagRow(stringResource(R.string.widget_diag_last_action), d?.let { at(it.lastActionAt)?.let { t -> "$t · ${it.lastAction.orEmpty()}" } } ?: never)
+            DiagRow(stringResource(R.string.widget_diag_service), stringResource(if (s.playerConnected) R.string.widget_diag_service_connected else R.string.widget_diag_service_idle) +
+                (d?.let { at(it.serviceAt)?.let { t -> " · $t ${it.service.orEmpty()}" } } ?: ""))
+            DiagRow(stringResource(R.string.widget_diag_last_error), d?.let { at(it.lastErrorAt)?.let { t -> "$t · ${it.lastError.orEmpty()}" } } ?: stringResource(R.string.widget_diag_none))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                app.Nana.ui.components.PillButton(stringResource(R.string.widget_diag_refresh), a.onRefreshWidgets, primary = false)
+                app.Nana.ui.components.PillButton(stringResource(R.string.widget_diag_share), a.onShareWidgetDiagnostics, primary = false)
+            }
+        }
+    } }
+}
+
+@Composable
+private fun DiagRow(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Nana.Muted)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = Nana.Text)
+    }
 }
 
 // ---------------- Lock screen and notification ----------------
