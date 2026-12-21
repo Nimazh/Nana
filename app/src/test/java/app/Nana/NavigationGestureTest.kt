@@ -73,7 +73,21 @@ class NavigationGestureTest {
         val s = launchDemo()
         compose.onAllNodesWithContentDescription("Profile").onFirst().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Change picture"), 10_000)
-        compose.onNodeWithText("Google sign-in isn't set up in this build. Nana works fully as a guest.", substring = true).performScrollTo().assertExists()
+        val context = ApplicationProvider.getApplicationContext<NanaApplication>()
+        val google = context.getString(R.string.profile_sign_in_google)
+        val unavailable = context.getString(R.string.profile_auth_unconfigured)
+        val ready = listOf("google_app_id", "default_web_client_id").all { name ->
+            val id = context.resources.getIdentifier(name, "string", context.packageName)
+            id != 0 && context.getString(id).isNotBlank()
+        }
+        if (ready) {
+            compose.onNodeWithContentDescription(google).performScrollTo().assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+        } else {
+            compose.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription(google).assertDoesNotExist()
+        }
+        compose.onNodeWithText("Change picture").performScrollTo()
         compose.onNodeWithText("Change picture").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Moon"), 10_000)
         listOf("Rubber Duck", "Moon", "Vinyl", "Red Collar", "Space Cat", "Pink Van", "Yawning Cat", "Coffee Bird", "Black Cat", "Paws", "Mystery Box", "Soda Cat")

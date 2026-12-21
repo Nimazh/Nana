@@ -99,10 +99,24 @@ class ProfileTest {
         assertNull("unreadable input fails cleanly", ProfilePhotos.load(ctx, Uri.fromFile(File(ctx.cacheDir, "missing.jpg"))))
     }
 
-    @Test fun signInIsNeverSimulatedWithoutConfiguration() = runBlocking {
+    @Test fun freshProfileReflectsBundledAuthConfiguration() = runBlocking {
         val g = FirebaseAuthGateway(ctx)
-        assertEquals(AuthState.Unavailable(AuthState.Reason.NOT_CONFIGURED), g.state.value)
-        assertEquals(AuthResult.Failed(AuthResult.Kind.NOT_CONFIGURED), g.signIn(ctx))
+        fun configured(key: String): Boolean {
+            val id = ctx.resources.getIdentifier(key, "string", ctx.packageName)
+            return id != 0 && ctx.getString(id).isNotBlank()
+        }
+        // A configured build can offer the chooser. This test never opens it or signs in a real user.
+        when {
+            !configured("google_app_id") -> {
+                assertEquals(AuthState.Unavailable(AuthState.Reason.NOT_CONFIGURED), g.state.value)
+                assertEquals(AuthResult.Failed(AuthResult.Kind.NOT_CONFIGURED), g.signIn(ctx))
+            }
+            !configured("default_web_client_id") -> {
+                assertEquals(AuthState.Unavailable(AuthState.Reason.NO_WEB_CLIENT_ID), g.state.value)
+                assertEquals(AuthResult.Failed(AuthResult.Kind.NOT_CONFIGURED), g.signIn(ctx))
+            }
+            else -> assertEquals(AuthState.SignedOut, g.state.value)
+        }
         assertFalse(g.state.value is AuthState.SignedIn)
     }
 }

@@ -2,6 +2,12 @@
 
 Nana is a native Android music player built with Kotlin, Jetpack Compose, Media3, Room and DataStore. Playback and personal profiles work offline. Google sign-in is optional; see [setup](docs/FIREBASE_SETUP.md).
 
+## 0.9.2: Optional Sign in with Google
+
+The Android ID remains `app.Nana` (case-sensitive). Install over 0.9.1 using the same signing certificate. To sign in, open **Settings > Profile > Sign in with Google**, or tap the Home avatar. Music playback is still available without signing in. Sign-in does not upload or synchronize the music library.
+
+The downloadable APK was built with local Firebase configuration. The private `app/google-services.json` and signing keystore are deliberately absent from the source archive. Builds from source without a matching configuration still work in guest mode; follow [the Google setup guide](docs/FIREBASE_SETUP.md) for an authenticated build.
+
 ## 0.9.1: Android identity
 
 The Android application ID and namespace are both **`app.Nana`** (capital N). In Firebase, add an Android app with this exact ID and the nickname `Nana`. Do not edit a JSON file generated for a different Android app. Download the matching file after enabling Google sign-in.

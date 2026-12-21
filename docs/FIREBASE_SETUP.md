@@ -43,3 +43,9 @@ don't match the key you installed with.
 - Stores no tokens itself (Firebase keeps the session). Profile choices are keyed by Firebase UID, never the email, in
   no-backup storage. Personal photos stay on the phone; nothing is uploaded.
 - Adds network access only for sign-in and the optional Google profile photo. No analytics, ads, sync or music uploads.
+
+## Build verification (0.9.2 and later)
+
+Use the same case-sensitive Android registration, certificate and project for both the Android and Web OAuth clients. If you downloaded the file before enabling the provider, download it again. Do not hardcode a client ID in app code. Keep the local Google Services file out of Git, source archives and logs.
+
+For a configured project, `./gradlew :app:processReleaseGoogleServices` must generate a nonempty `default_web_client_id`. The resource must survive release shrinking. A successful build cannot prove a live sign-in. With an internet connection and an Android device that has Google Play services, test the account chooser, successful sign-in, return to Profile after relaunch, and sign-out. A guest build stays available without network access.
