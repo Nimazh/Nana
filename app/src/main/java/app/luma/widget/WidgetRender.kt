@@ -353,6 +353,8 @@ object WidgetRender {
                 setChronometerCountDown(R.id.w_remaining, true)
                 // +999 ms: the countdown truncates; players show remaining time rounded up.
                 setChronometer(R.id.w_remaining, now + m.remainingMs + 999, "-%s", runs)
+                // A stopped Chronometer only applies a new format on its next text update; setting it again does that now.
+                setChronometer(R.id.w_remaining, now + m.remainingMs + 999, "-%s", runs)
                 setTextViewTextSize(R.id.w_chrono, TypedValue.COMPLEX_UNIT_DIP, s * 0.042f)
                 setTextViewTextSize(R.id.w_remaining, TypedValue.COMPLEX_UNIT_DIP, s * 0.042f)
                 setImageViewBitmap(R.id.w_progress, progress)

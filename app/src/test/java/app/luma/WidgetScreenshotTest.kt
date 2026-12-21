@@ -85,7 +85,8 @@ class WidgetScreenshotTest {
         listOf(R.id.w_prev, R.id.w_play, R.id.w_next, R.id.w_heart, R.id.w_open, R.id.w_head).forEach { assertTrue(v.tappable(it)) }
         assertEquals("Pause", v.findViewById<View>(R.id.w_play).contentDescription) }
     @Test fun d02() { val v = shot("d02_dark_paused_liked", S2) { dark(it, track(playing = false, liked = true, artKey = art(R.drawable.art_quiet_systems))) }
-        assertEquals("Play", v.findViewById<View>(R.id.w_play).contentDescription) }
+        assertEquals("Play", v.findViewById<View>(R.id.w_play).contentDescription)
+        assertEquals("paused keeps the minus", "-01:21", v.findViewById<Chronometer>(R.id.w_remaining).text.toString()) }
     @Test fun d03() = shot("d03_dark_bright_art", S2) { dark(it, track(artKey = art(R.drawable.art_glasshouse), title = "Glasshouse", artist = "Ivo Lane")) }.let {}
     @Test fun d04() = shot("d04_dark_dark_art", S2) { dark(it, track(artKey = art(R.drawable.art_shab), title = "شب", artist = "نوا رحیمی")) }.let {}
     @Test fun d05() = shot("d05_dark_no_artwork", S2) { dark(it, track(artKey = null, title = "Untitled demo", artist = "Unknown artist")) }.let {}
