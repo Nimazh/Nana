@@ -430,8 +430,6 @@
     <string name="notif_repeat">Repeat</string>
     <string name="grp_colors">Colors</string>
     <string name="grp_backgrounds">Backgrounds</string>
-    <string name="widget_name">Nana</string>
-    <string name="widget_description">What\'s playing, on a record. Tap the record for the cover.</string>
     <string name="widget_not_playing">Not playing</string>
     <string name="widget_tap_to_open">Tap to open Nana</string>
     <string name="widget_cant_play">Can\'t play this file</string>
@@ -441,4 +439,28 @@
     <string name="widget_toggle_cover">Record. Tap to show the cover</string>
     <string name="widget_show_record">Cover. Tap to show the record</string>
     <string name="unknown_artist">Unknown artist</string>
+    <string name="widget_record_name">Nana — Spinning Record</string>
+    <string name="widget_dark_name">Nana — Dark Player</string>
+    <string name="widget_record_description">Your song as a turning record. Tap the record for the full cover.</string>
+    <string name="widget_dark_description">Dark square player with the cover behind it, like, and playback controls.</string>
+    <string name="widget_open_player">Open Now Playing</string>
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widgets_summary">Dark Player, Spinning Record</string>
+    <string name="grp_record_widget">Spinning Record</string>
+    <string name="widgets_preview_note">Previews run inside Nana. On the home screen, motion depends on your launcher and needs Android 12 or later.</string>
+    <string name="widgets_play_demo">Play reference sequence</string>
+    <string name="widgets_stop_demo">Stop sequence</string>
+    <string name="widget_theme">Look</string>
+    <string name="widget_theme_body">The record widget\'s own light or dark look, independent of Nana\'s theme.</string>
+    <string name="widget_theme_system">Follow system</string>
+    <string name="widget_theme_light">Light</string>
+    <string name="widget_theme_dark">Dark</string>
+    <string name="widget_spin">Turning record</string>
+    <string name="widget_spin_body">The record turns while music plays and stops when you pause.</string>
+    <string name="widget_cover_motion">Cover transition</string>
+    <string name="widget_cover_motion_body">Tapping the record unfolds it into the full cover, and back.</string>
+    <string name="widget_motion_unsupported">Needs Android 12 or later; the record stays still here.</string>
+    <string name="widget_reduce_motion">Reduce motion</string>
+    <string name="widget_reduce_motion_body">Keeps both widgets still and switches views instantly.</string>
+    <string name="widget_reset">Reset widget appearance</string>
 </resources>

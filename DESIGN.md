@@ -197,3 +197,36 @@ widget, a 4×2 wide layout with previous / play-pause / next, and a one-row layo
   text tap opens Now Playing (singleTop, one task).
 - **Previews:** static previewImage (a render of the real widget), previewLayout on Android 12+, and a generated
   preview on Android 15+ via AppWidgetManager.setWidgetPreview with GlanceRemoteViews (once per app version).
+
+
+# 0.8.0: two square widgets
+
+**Nana — Dark Player** and **Nana — Spinning Record**, both native RemoteViews (Glance removed: precise control of layout
+identity, which decides whether the launcher re-applies or re-inflates, and of ViewFlipper/animation XML). The record widget
+keeps the 0.7.0 receiver class (`NanaWidgetReceiver`) so placed widgets survive; state stays in `nana_widget`.
+
+**Square:** every update gives the launcher one RemoteViews per reported size (Android 12+ sized RemoteViews; older:
+portrait/landscape) with padding that leaves a centred square of side min(w, h); proportions come from layout weights,
+artwork/card/progress are bitmaps at the square's size (≤ 560 px, shared across size variants), text sizes are set from
+the side. Provider info: 2×2 default, min 110 dp both ways (no 2×1), resizable to 4×4.
+
+**Spinning Record motion (Android 12+, host-side):**
+- *Spin:* the disc is an exact-size S×S view whose top sits 54.7 % of S above the widget (setViewLayoutWidth/Height/Margin),
+  clipped by the rounded square's outline. A ViewFlipper (autoStart, 3 360 ms) holds two ImageViews with the same bitmap
+  (sent once); each enters with a 0→360° rotation over 3 360 ms (107 °/s, clockwise), so the launcher turns the record
+  continuously without any updates. The first cycle runs as a layout animation.
+- *Angle continuity:* the disc bitmap is pre-rotated to where the record should be when the launcher inflates a new
+  layout; same-layout updates only re-apply, so the running animation never restarts. Pause → a spin-down layout (24°,
+  decelerate). Resume → spin from the paused angle.
+- *Record → cover:* tapping inflates one of 12 transition layouts (remaining turn to upright in 30° steps): the disc slows to
+  upright (decelerate), descends to the centre (decelerate 2.5, the reference's fast-then-settle curve) over the stationary
+  text, then the same-scale cover's corners fill in, which reads as the circle growing into the rounded square; hub and shadow
+  fade. After ~1.4 s the plain cover layout replaces it so later updates never replay it. Reverse: the cover's corners fade,
+  then the circle rises back; text reappears.
+- *Android 8–11 / battery saver / animations off / reduce motion:* still record (pre-cut bitmap), cover fades in.
+- Verified on the JVM by running the layouts through Android's view-animation framework frame by frame (WidgetMotionTest);
+  not yet on a launcher.
+
+**Updates:** media-session events (track, play/pause, seek, queue, metadata, speed, error, like), throttled 300 ms;
+while playing and the screen is on, a re-apply every duration/150 (4–15 s) moves the progress lines; Chronometers tick the
+time; at speeds ≠ 1× the time is refreshed each second instead.

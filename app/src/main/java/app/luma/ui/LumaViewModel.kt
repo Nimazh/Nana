@@ -1,5 +1,9 @@
 package app.luma.ui
 
+import app.luma.widget.WidgetRender
+import app.luma.widget.WidgetSettings
+import app.luma.widget.WidgetStore
+
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -267,6 +271,18 @@ class LumaViewModel(app: Application) : AndroidViewModel(app) {
         notify(str(R.string.artwork_cache_cleared))
     }
     fun clearLogs() = viewModelScope.launch(Dispatchers.IO) { app.luma.diag.NanaLog.clear(); kotlinx.coroutines.withContext(Dispatchers.Main) { notify(str(R.string.logs_cleared)) } }
+
+    // ---- home-screen widgets ----
+    val widgetSettings: StateFlow<WidgetSettings> = WidgetStore.settings(getApplication())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WidgetSettings())
+
+    fun updateWidgets(f: (WidgetSettings) -> WidgetSettings) = viewModelScope.launch {
+        val ctx = getApplication<Application>()
+        WidgetStore.writeSettings(ctx, f(widgetSettings.value))
+        WidgetRender.updateAll(ctx)
+    }
+
+    fun resetWidgets() = updateWidgets { WidgetSettings() }
 
     // ---- multi-select (Tracks) ----
     fun playNextAll(ts: List<Track>) { ts.asReversed().forEach { c.player.playNext(it) }; notify(str(R.string.queued_next_many, ts.size)) }

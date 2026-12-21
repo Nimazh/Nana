@@ -48,6 +48,7 @@ fun SettingsDetail(
         SettingsPage.PLAYBACK -> R.string.settings_playback; SettingsPage.SOUND -> R.string.settings_sound
         SettingsPage.LIBRARY -> R.string.settings_library_page; SettingsPage.LYRICS -> R.string.settings_lyrics
         SettingsPage.APPEARANCE -> R.string.settings_appearance; SettingsPage.NOTIFICATION -> R.string.settings_notification
+        SettingsPage.WIDGETS -> R.string.settings_widgets
         SettingsPage.BACKUP -> R.string.settings_backup; SettingsPage.DIAGNOSTICS -> R.string.settings_diagnostics
         SettingsPage.ABOUT -> R.string.settings_about; SettingsPage.LICENSES -> R.string.settings_licenses
     })
@@ -59,6 +60,7 @@ fun SettingsDetail(
             SettingsPage.LIBRARY -> library(state, actions)
             SettingsPage.LYRICS -> lyrics(state, actions)
             SettingsPage.APPEARANCE -> appearance(state, actions)
+            SettingsPage.WIDGETS -> widgets(state, actions)
             SettingsPage.NOTIFICATION -> notification(state, actions)
             SettingsPage.BACKUP -> backup(state, actions)
             SettingsPage.DIAGNOSTICS -> diagnostics(state, actions)
@@ -304,6 +306,54 @@ private fun LazyListScope.appearance(s: SettingsState, a: SettingsActions) {
         SwitchRow(stringResource(R.string.settings_glass), glassBody, p.glassBlur ?: autoGlass, a.onGlass)
         RowDivider()
         SwitchRow(stringResource(R.string.settings_reduce_motion), stringResource(R.string.settings_reduce_motion_body), p.reduceMotion, a.onReduceMotion)
+    } }
+}
+
+// ---------------- Widgets ----------------
+
+private fun LazyListScope.widgets(s: SettingsState, a: SettingsActions) {
+    val w = s.widgets
+    val t = s.nowTrack
+    item { SettingsGroup(null) {
+        val dark = when (w.recordTheme) {
+            app.luma.widget.RecordTheme.LIGHT -> false; app.luma.widget.RecordTheme.DARK -> true
+            app.luma.widget.RecordTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        }
+        var demo by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f)) {
+                    DarkPlayerPreview(t, s.nowPlaying, s.nowLiked, s.nowPositionMs, t?.durationMs ?: 0, Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.widget_dark_name), style = MaterialTheme.typography.labelMedium, color = Nana.Muted, modifier = Modifier.padding(top = 8.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    SpinningRecordPreview(t, s.nowPlaying || demo, s.nowPositionMs, t?.durationMs ?: 0, dark, w.spinEnabled, w.coverMotionEnabled,
+                        Modifier.fillMaxWidth(), demo = demo)
+                    Text(stringResource(R.string.widget_record_name), style = MaterialTheme.typography.labelMedium, color = Nana.Muted, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.widgets_preview_note), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+            Spacer(Modifier.height(10.dp))
+            app.luma.ui.components.PillButton(stringResource(if (demo) R.string.widgets_stop_demo else R.string.widgets_play_demo), { demo = !demo }, primary = false)
+        }
+    } }
+    item { SettingsGroup(stringResource(R.string.grp_record_widget)) {
+        ChoiceRow(stringResource(R.string.widget_theme), stringResource(R.string.widget_theme_body),
+            app.luma.widget.RecordTheme.entries.map { it to stringResource(when (it) {
+                app.luma.widget.RecordTheme.SYSTEM -> R.string.widget_theme_system; app.luma.widget.RecordTheme.LIGHT -> R.string.widget_theme_light
+                app.luma.widget.RecordTheme.DARK -> R.string.widget_theme_dark }) },
+            w.recordTheme, onSelect = { v -> a.onWidgets { it.copy(recordTheme = v) } })
+        RowDivider()
+        val unsupported = if (s.widgetMotionSupported) null else stringResource(R.string.widget_motion_unsupported)
+        SwitchRow(stringResource(R.string.widget_spin), unsupported ?: stringResource(R.string.widget_spin_body), w.spin, onChange = { v -> a.onWidgets { it.copy(spin = v) } })
+        RowDivider()
+        SwitchRow(stringResource(R.string.widget_cover_motion), unsupported ?: stringResource(R.string.widget_cover_motion_body), w.coverMotion, onChange = { v -> a.onWidgets { it.copy(coverMotion = v) } })
+        RowDivider()
+        SwitchRow(stringResource(R.string.widget_reduce_motion), stringResource(R.string.widget_reduce_motion_body), w.reduceMotion, onChange = { v -> a.onWidgets { it.copy(reduceMotion = v) } })
+    } }
+    item { SettingsGroup(null) {
+        app.luma.ui.components.PillButton(stringResource(R.string.widget_reset), a.onWidgetsReset, primary = false, modifier = Modifier.padding(16.dp))
     } }
 }
 

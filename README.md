@@ -162,3 +162,8 @@ New device journey: `tracksScroll2000` (FrameTimingMetric, 2,000 synthetic track
 ## 0.7.0
 
 Home-screen widget (Glance): a record with the cover, artist, title, a short progress line and a Chronometer that ticks without updates; tap the record for Cover view; 4×2 adds previous / play-pause / next; one-row layout at 2×1 and 3×1. Details in DESIGN.md.
+
+
+## 0.8.0
+
+Two square home-screen widgets: Dark Player (cover behind a dark overlay, like, open, previous/play/next) and Spinning Record (cover as a turning record, tap to unfold into the full cover). Settings → Widgets has animated previews and options. Details in DESIGN.md.

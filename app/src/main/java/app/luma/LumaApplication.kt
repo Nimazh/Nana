@@ -47,6 +47,13 @@ class LumaApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    /** Widget bitmaps bake the light/dark look; when the system theme flips, render them again. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::container.isInitialized && app.luma.widget.WidgetRender.hasAny(this))
+            container.appScope.launch { runCatching { app.luma.widget.WidgetRender.updateAll(this@LumaApplication) } }
+    }
+
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
             add(AudioArtKeyer())

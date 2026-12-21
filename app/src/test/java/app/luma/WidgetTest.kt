@@ -125,4 +125,82 @@ class WidgetTest {
         val receivers = ctx.packageManager.queryBroadcastReceivers(WidgetIntents.mediaButton(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE), 0)
         assertTrue(receivers.any { it.activityInfo.name == "androidx.media3.session.MediaButtonReceiver" })
     }
+
+    // ---- 0.8.0: square widgets, motion choices ----
+
+    private val all = WidgetSettings()
+
+    @Test fun recordLayoutChoices() {
+        fun pick(t: RecordLayout? = null, cover: Boolean = false, has: Boolean = true, playing: Boolean = true, motion: Boolean = true,
+                 s: WidgetSettings = all, prev: Int? = null) = WidgetRender.chooseRecordLayout(t, cover, has, playing, motion, s, prev)
+        assertEquals(RecordLayout.SPIN, pick())
+        assertEquals("paused after spinning: spin-down", RecordLayout.STILL, pick(playing = false, prev = RecordLayout.SPIN.code))
+        assertEquals("paused, never spun: still image", RecordLayout.QUIET, pick(playing = false))
+        assertEquals("Android 8–11 / battery saver: no host motion", RecordLayout.QUIET, pick(motion = false))
+        assertEquals(RecordLayout.QUIET, pick(s = all.copy(spin = false)))
+        assertEquals(RecordLayout.QUIET, pick(s = all.copy(reduceMotion = true)))
+        assertEquals(RecordLayout.COVER, pick(cover = true))
+        assertEquals("nothing played: no cover view", RecordLayout.SPIN, pick(cover = true, has = false))
+        assertEquals(RecordLayout.TO_COVER, pick(t = RecordLayout.TO_COVER, cover = true))
+        assertEquals("transition off: instant", RecordLayout.COVER, pick(t = RecordLayout.TO_COVER, cover = true, s = all.copy(coverMotion = false)))
+        assertEquals("old Android: fade fallback", RecordLayout.FB_TO_COVER, pick(t = RecordLayout.TO_COVER, cover = true, motion = false))
+        assertEquals(RecordLayout.TO_RECORD, pick(t = RecordLayout.TO_RECORD))
+        assertEquals(RecordLayout.SPIN, pick(t = RecordLayout.TO_RECORD, s = all.copy(coverMotion = false)))
+    }
+
+    @Test fun angleContinuity() {
+        // Spinning since t=1000 from 30°: after 1.68 s it has turned 180°.
+        val m = SpinMemory(RecordLayout.SPIN.code, 30f, 1_000)
+        assertEquals(210f, WidgetRender.currentAngle(m, 1_000 + WidgetRender.SPIN_MS / 2), 0.5f)
+        assertEquals("still keeps its angle", 77f, WidgetRender.currentAngle(SpinMemory(RecordLayout.STILL.code, 77f, 0), 99_999), 0.01f)
+        assertEquals(0f, WidgetRender.currentAngle(null, 5), 0f)
+        assertEquals("107 °/s like the reference", 107.1f, WidgetRender.DEG_PER_MS * 1000, 0.1f)
+        // Remaining turn to upright, in 30° buckets: 350° → 10° left → first bucket; 10° → 350° left → last.
+        assertEquals(0, WidgetRender.toCoverBucket(350f)); assertEquals(11, WidgetRender.toCoverBucket(10f)); assertEquals(5, WidgetRender.toCoverBucket(180f))
+    }
+
+    @Test fun squarePadding() {
+        for ((w, h) in listOf(160f to 160f, 180f to 200f, 220f to 180f, 280f to 320f, 360f to 360f)) {
+            val p = SquareGeometry.padding(android.util.SizeF(w, h), 2.75f)
+            val iw = w * 2.75f - p[0] - p[2]; val ih = h * 2.75f - p[1] - p[3]
+            assertEquals("$w×$h", iw, ih, 1.01f)
+            assertEquals(p[0], p[2]); assertEquals(p[1], p[3])
+        }
+    }
+
+    @Test fun refreshIntervals() {
+        assertEquals(4_000, WidgetUpdater.refreshInterval(146_000, 1f))        // short songs: the floor
+        assertEquals(15_000, WidgetUpdater.refreshInterval(60 * 60_000L, 1f))   // long ones: the ceiling
+        assertEquals("speed ≠ 1: text refresh each second", 1_000, WidgetUpdater.refreshInterval(146_000, 1.5f))
+    }
+
+    @Test fun speedAndLike() {
+        val m = WidgetMapping.model(state().copy(speed = 2f, liked = true), now, labels)
+        assertEquals("2 s at 2× = 4 s of song", 80_000, m.positionMs)
+        assertTrue(m.liked)
+        val like = WidgetIntents.toggleLike(ctx, "ms:7")
+        assertEquals(WidgetIntents.ACTION_TOGGLE_LIKE, like.action); assertEquals("ms:7", like.getStringExtra(WidgetIntents.EXTRA_TRACK))
+        assertNotEquals(WidgetIntents.toggleCover(ctx, 1).data, WidgetIntents.toggleCover(ctx, 2).data)
+    }
+
+    @Test fun likeOnlyTouchesTheCurrentTrack() = runBlocking {
+        WidgetStore.write(ctx, state())
+        WidgetStore.setLiked(ctx, "other", true); assertFalse(WidgetStore.read(ctx)!!.liked)
+        WidgetStore.setLiked(ctx, "ms:1", true); assertTrue(WidgetStore.read(ctx)!!.liked)
+    }
+
+    @Test fun settingsRoundTrip() = runBlocking {
+        val s = WidgetSettings(RecordTheme.DARK, spin = false, coverMotion = true, reduceMotion = true)
+        WidgetStore.writeSettings(ctx, s); assertEquals(s, WidgetStore.readSettings(ctx))
+        assertFalse(s.spinEnabled); assertFalse(s.coverMotionEnabled)
+        WidgetStore.writeSettings(ctx, WidgetSettings()); assertEquals(WidgetSettings(), WidgetStore.readSettings(ctx))
+    }
+
+    @Test fun bothProvidersAreRegistered() {
+        val pm = ctx.packageManager
+        for (c in listOf("app.luma.widget.NanaWidgetReceiver", "app.luma.widget.NanaDarkWidgetReceiver")) {
+            @Suppress("DEPRECATION") val info = pm.getReceiverInfo(android.content.ComponentName(ctx, c), android.content.pm.PackageManager.GET_META_DATA)
+            assertNotNull(c, info.metaData?.getInt("android.appwidget.provider"))
+        }
+    }
 }

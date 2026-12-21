@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:id="@+id/w_square" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToOutline="true">
+        <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.071"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.155" android:orientation="horizontal" android:gravity="center_vertical">
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.084"/>
+                <LinearLayout android:id="@+id/w_head" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.514" android:orientation="horizontal" android:gravity="center_vertical">
+                    <ImageView android:id="@+id/w_thumb" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.129" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.028"/>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.357" android:orientation="vertical">
+                        <TextView android:id="@+id/w_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                            android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" android:textDirection="firstStrong" android:textAlignment="viewStart"/>
+                        <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#A6FFFFFF"
+                            android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" android:textDirection="firstStrong" android:textAlignment="viewStart"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <ImageView android:id="@+id/w_open" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.152" android:scaleType="fitCenter" android:src="@drawable/ic_wd_open"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.022"/>
+                <ImageView android:id="@+id/w_heart" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.155" android:scaleType="fitCenter" android:src="@drawable/ic_wd_heart_outline"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.073"/>
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.296"/>
+            <LinearLayout android:id="@+id/w_time" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.060" android:orientation="horizontal" android:gravity="center_vertical" android:layoutDirection="ltr">
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.112"/>
+                <Chronometer android:id="@+id/w_chrono" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.383" android:gravity="start" android:textColor="#FFFFFFFF" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:singleLine="true"/>
+                <Chronometer android:id="@+id/w_remaining" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.383" android:gravity="end" android:textColor="#FFFFFFFF" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:singleLine="true"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.122"/>
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.019"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.014" android:orientation="horizontal" android:layoutDirection="ltr">
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.105"/>
+                <ImageView android:id="@+id/w_progress" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.79" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.105"/>
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.056"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.254" android:orientation="horizontal" android:layoutDirection="ltr">
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.121"/>
+                <ImageView android:id="@+id/w_prev" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.202" android:scaleType="fitCenter" android:src="@drawable/ic_wd_prev"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.0565"/>
+                <ImageView android:id="@+id/w_play" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.253" android:scaleType="fitCenter" android:src="@drawable/ic_wd_play"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.049"/>
+                <ImageView android:id="@+id/w_next" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.197" android:scaleType="fitCenter" android:src="@drawable/ic_wd_next"/>
+                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.1215"/>
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.075"/>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

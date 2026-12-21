@@ -73,7 +73,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(listener)
-        widgets = app.luma.widget.WidgetUpdater(this, scope) { id -> container.repository.findTracks(listOf(id)).firstOrNull() }
+        widgets = app.luma.widget.WidgetUpdater(this, scope, { id -> container.repository.findTracks(listOf(id)).firstOrNull() }, { id -> id in likedIds })
         fading = FadingPlayer(player)
         container.effects.attach(player.audioSessionId)
         // Lets system and third-party equalizers attach to Nana's audio session.
@@ -92,7 +92,7 @@ class PlaybackService : MediaSessionService() {
         )
         scope.launch { restore() }
         scope.launch { container.prefs.flow.collect { applyPrefs(it) } }
-        scope.launch { container.repository.likes.collect { likedIds = it.toHashSet(); updateButtons() } }
+        scope.launch { container.repository.likes.collect { likedIds = it.toHashSet(); updateButtons(); widgets.onPlayer(player) } }
         scope.launch { container.sleepTimer.state.collect { onSleepTimer(it) } }
         audioManager?.registerAudioDeviceCallback(deviceCallback, null)
         scope.launch {
@@ -189,6 +189,7 @@ class PlaybackService : MediaSessionService() {
             if (events.containsAny(
                     Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
                     Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_PLAYER_ERROR,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
                 )) widgets.onPlayer(p)
             when {
                 // Pausing is when users leave: write immediately so the resume position is exact.

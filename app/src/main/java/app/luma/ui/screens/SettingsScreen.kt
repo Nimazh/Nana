@@ -39,7 +39,7 @@ import app.luma.ui.ScanState
 import app.luma.ui.components.*
 import app.luma.ui.theme.*
 
-enum class SettingsPage { PLAYBACK, SOUND, LIBRARY, LYRICS, APPEARANCE, NOTIFICATION, BACKUP, DIAGNOSTICS, ABOUT, LICENSES }
+enum class SettingsPage { PLAYBACK, SOUND, LIBRARY, LYRICS, APPEARANCE, WIDGETS, NOTIFICATION, BACKUP, DIAGNOSTICS, ABOUT, LICENSES }
 
 /** Everything Settings shows. Plain data, so every screen can be rendered in tests without a view model. */
 data class SettingsState(
@@ -55,9 +55,18 @@ data class SettingsState(
     val volumes: List<Pair<String, String>> = emptyList(),
     val logBytes: Long = 0,
     val dynamicColorAvailable: Boolean = Build.VERSION.SDK_INT >= 31,
+    val widgets: app.luma.widget.WidgetSettings = app.luma.widget.WidgetSettings(),
+    /** For the widget previews: the real current track, if any. */
+    val nowTrack: app.luma.data.Track? = null,
+    val nowPlaying: Boolean = false,
+    val nowLiked: Boolean = false,
+    val nowPositionMs: Long = 0,
+    val widgetMotionSupported: Boolean = Build.VERSION.SDK_INT >= 31,
 )
 
 class SettingsActions(
+    val onWidgets: ((app.luma.widget.WidgetSettings) -> app.luma.widget.WidgetSettings) -> Unit = {},
+    val onWidgetsReset: () -> Unit = {},
     val onName: (String) -> Unit = {},
     val onGrant: () -> Unit = {},
     val onRescan: () -> Unit = {},
@@ -130,6 +139,8 @@ fun SettingsScreen(
         } }
         item { SettingsGroup(stringResource(R.string.settings_look)) {
             NavRow(Icons.Rounded.Palette, stringResource(R.string.settings_appearance), appearanceSummary(prefs), { actions.onOpen(SettingsPage.APPEARANCE) })
+            RowDivider()
+            NavRow(Icons.Rounded.Widgets, stringResource(R.string.settings_widgets), stringResource(R.string.settings_widgets_summary), { actions.onOpen(SettingsPage.WIDGETS) })
             RowDivider()
             NavRow(Icons.Rounded.Notifications, stringResource(R.string.settings_notification), notificationSummary(prefs), { actions.onOpen(SettingsPage.NOTIFICATION) })
         } }

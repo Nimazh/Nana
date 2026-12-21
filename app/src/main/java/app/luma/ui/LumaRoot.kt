@@ -369,15 +369,23 @@ private fun rememberSettingsState(vm: LumaViewModel, lib: LibraryState, access: 
     val volumes = remember(lib.volumes) { (vm.mountedVolumes() + lib.volumes.keys).distinct().filter { it.isNotEmpty() }.map { it to vm.volumeLabel(it) } }
     var logBytes by remember { mutableLongStateOf(0L) }
     LaunchedEffect(prefs.debugLog, prefs.crashLog) { logBytes = withContext(Dispatchers.IO) { app.luma.diag.NanaLog.sizeBytes() } }
-    return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes)
+    val widgets by vm.widgetSettings.collectAsStateWithLifecycle()
+    val player by vm.player.collectAsStateWithLifecycle()
+    val now = vm.currentTrack(lib, player)
+    return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes,
+        widgets = widgets, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
+        nowPositionMs = remember(now?.id, player.isPlaying) { vm.position.value })
 }
 
 @Composable
 private fun rememberSettingsActions(vm: LumaViewModel, actions: ActivityActions): SettingsActions {
     val ctx = LocalContext.current
     return remember(vm, actions) {
+        @Suppress("UNUSED_VARIABLE") val _w = Unit
         fun confirm(t: Int, b: Int, a: Int, run: () -> Unit) { vm.dialog = DialogState.Confirm(ctx.getString(t), ctx.getString(b), ctx.getString(a), run) }
         SettingsActions(
+            onWidgets = { f -> vm.updateWidgets(f) },
+            onWidgetsReset = { vm.resetWidgets() },
             onName = vm::setName, onGrant = actions.requestAccess, onRescan = { vm.rescan(manual = true) }, onOpenAppSettings = actions.openAppSettings,
             onImport = actions.importFiles, onShowDemo = vm::setShowDemo, onReduceMotion = vm::setReduceMotion, onGlass = vm::setGlass,
             onAccent = { a, h -> vm.setAccent(a, h) }, onBackground = vm::setBackground, onPerfOverlay = vm::setPerfOverlay,
