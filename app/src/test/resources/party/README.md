@@ -1,0 +1,1 @@
+Synthetic sine-tone fixtures generated with ffmpeg for Nana Party tests (no third-party audio). tone_vbr.mp3: 12 s VBR MP3 (Xing). tone_moov_end.m4a: 12 s AAC-LC in MP4 with the moov box after mdat, to exercise tail reads.

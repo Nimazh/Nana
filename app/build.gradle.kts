@@ -18,8 +18,8 @@ android {
         applicationId = "app.Nana"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.9.3"
+        versionCode = 14
+        versionName = "0.10.0"
     }
 
     signingConfigs {
@@ -66,6 +66,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1536m"
+                // Robolectric's Conscrypt TLS server (Nana Party loopback tests) reflects into java.net on JDK 17.
+                it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
                 it.systemProperty("perf.label", System.getProperty("perf.label") ?: "run")
             }
         }
@@ -123,6 +125,9 @@ dependencies {
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // Nana Party: real Media3 extractors and Robolectric codec shadows for loopback range-read tests.
+    testImplementation("androidx.media3:media3-test-utils:1.4.1")
+    testImplementation("androidx.media3:media3-test-utils-robolectric:1.4.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.26.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.26.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:1.26.0")

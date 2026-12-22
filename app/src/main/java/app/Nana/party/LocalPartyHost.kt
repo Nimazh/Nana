@@ -59,15 +59,22 @@ class LocalPartyHost(
     private inner class Conn(val socket: SSLSocket, val guest: Guest) {
         private val queue = LinkedBlockingQueue<JSONObject>(128)
         private val out = BufferedOutputStream(socket.outputStream)
+        @Volatile private var finishing = false
         private val writer = Thread({
-            try { while (true) { val m = queue.take(); if (m === POISON) break; PartyProtocol.write(out, m) } }
-            catch (_: Exception) { }
+            try {
+                while (true) { val m = queue.take(); if (m === POISON) break; PartyProtocol.write(out, m) }
+                // A final message (denied, removed, end): give the guest time to read it and hang up first. Closing at
+                // once while its pings are unread would reset the connection and could drop the final message.
+                if (finishing) { val until = System.currentTimeMillis() + 1_500; while (!socket.isClosed && System.currentTimeMillis() < until) Thread.sleep(50) }
+            } catch (_: Exception) { }
             close()
         }, "party-w-${guest.id.take(4)}").apply { isDaemon = true; start() }
         /** A guest that cannot keep up with control messages is disconnected rather than slowing the room. */
         fun send(m: JSONObject) { if (!queue.offer(m)) { listener.onLog("guest ${guest.id} too slow"); close() } }
-        fun finish(last: JSONObject? = null) { last?.let { queue.offer(it) }; queue.offer(POISON) }
+        fun finish(last: JSONObject? = null) { finishing = true; last?.let { queue.offer(it) }; queue.offer(POISON) }
         fun close() { queue.clear(); queue.offer(POISON); runCatching { socket.close() } }
+        /** After a final message the writer closes the socket itself once the guest has read it. */
+        fun closeUnlessFinishing() { if (!finishing) close() }
     }
 
     private val guests = ConcurrentHashMap<String, Guest>()
@@ -113,7 +120,7 @@ class LocalPartyHost(
                 PartyProtocol.RANGE -> serveRange(s, first)
                 else -> s.close()
             }
-        } catch (_: Exception) { runCatching { s.close() } }
+        } catch (e: Exception) { listener.onLog("connection closed: ${e.javaClass.simpleName}: ${e.message}"); runCatching { s.close() } }
     }
 
     private fun newGuest(s: SSLSocket, hello: JSONObject): Guest? {
@@ -144,8 +151,9 @@ class LocalPartyHost(
             publishRequests()
         } else welcome(g)
         try {
-            while (running && !g.removed) {
+            while (true) {
                 val m = PartyProtocol.readJson(input) ?: break
+                if (!running || g.removed || g.control !== conn) continue // draining until the guest hangs up
                 g.lastSeen = clock()
                 when (m.optString("t")) {
                     PartyProtocol.PING -> conn.send(PartyProtocol.msg(PartyProtocol.PONG) { put("id", m.optLong("id")); put("t0", m.optLong("t0")); put("th", clock()) })
@@ -155,7 +163,7 @@ class LocalPartyHost(
         } catch (_: Exception) {
         } finally {
             if (g.control === conn) g.control = null
-            conn.close()
+            conn.closeUnlessFinishing()
             // A guest that never got approved is gone with its connection; approved guests may resume with their token.
             if (g.token == null && !g.removed) { guests.remove(g.id); publishRequests() }
             publishMembers()

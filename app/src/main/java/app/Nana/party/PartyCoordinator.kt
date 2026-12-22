@@ -102,9 +102,13 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
     private var reconnectPause: Runnable? = null
     /** Software timeline errors while playing in sync (for diagnostics; not acoustic measurement). */
     val errorSamples = ArrayDeque<Long>()
+    @androidx.annotation.VisibleForTesting internal var guestPauses = 0
+
+    /** Tests force a session-policy mode to exercise the real MediaSession/widget path. */
+    @androidx.annotation.VisibleForTesting internal var testMode: PartyGuardPlayer.Mode? = null
 
     override val mode: PartyGuardPlayer.Mode
-        get() = when {
+        get() = testMode ?: when {
             !inParty -> PartyGuardPlayer.Mode.OFF
             role == PartyRole.HOST -> PartyGuardPlayer.Mode.HOST
             role == PartyRole.GUEST -> PartyGuardPlayer.Mode.GUEST
@@ -509,6 +513,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
 
     override fun guestPause() {
         localPaused = true
+        guestPauses++
         cancelGuestSchedule()
         binding?.player?.pause()
         update { copy(phase = PartyPhase.LOCAL_PAUSE) }
