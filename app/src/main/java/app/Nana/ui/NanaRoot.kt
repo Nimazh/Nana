@@ -497,6 +497,7 @@ private fun detailActions(vm: NanaViewModel, tracks: List<Track>) = DetailAction
     onTogglePlay = vm::togglePlay,
 )
 
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 @Composable
 private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, actions: ActivityActions) {
     if (vm.queueOpen) NanaSheet({ vm.queueOpen = false }) {
