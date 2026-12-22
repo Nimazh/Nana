@@ -77,6 +77,7 @@ class NowPlayingActions(
     val onSleepTimer: () -> Unit = {},
     /** A committed cover swipe: true = next item, false = previous item (never "restart this song"). */
     val onSwipeTrack: (Boolean) -> Unit = {},
+    val onParty: () -> Unit = {},
 )
 
 private val CoverShape = RoundedCornerShape(8.dp)
@@ -105,6 +106,8 @@ fun NowPlayingScreen(
     previousTrack: Track? = null,
     nextTrack: Track? = null,
     reduceMotion: Boolean = false,
+    /** "Party · 3" while a Nana Party is active; replaces the source label and opens the party sheet. */
+    partyLabel: String? = null,
 ) {
     TraceRecompose("NowPlaying.body")
     val ctx = LocalContext.current
@@ -118,7 +121,7 @@ fun NowPlayingScreen(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
     ) {
-        TopBar(sourceLabel, actions, controlsModifier)
+        TopBar(sourceLabel, actions, controlsModifier, partyLabel)
         // Cover + track row + seek + transport form one centred group; spare height goes above and below it. The
         // controls are measured first and the cover gets what is left (capped at 420 dp), so on short screens or
         // with large text the cover shrinks before anything else.
@@ -168,11 +171,23 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun TopBar(source: String, a: NowPlayingActions, modifier: Modifier) {
+private fun TopBar(source: String, a: NowPlayingActions, modifier: Modifier, party: String? = null) {
     val from = stringResource(R.string.np_playing_from, source)
     Row(modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         PlainIcon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.cd_close), a.onBack, iconSize = 30.dp, modifier = Modifier.offset(x = (-12).dp))
-        Text(
+        if (party != null) {
+            // One small active-session indicator with the participant count; opens the party sheet.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = a.onParty).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).background(Nana.Accent, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(party, style = MaterialTheme.typography.labelLarge, color = Nana.Text, maxLines = 1)
+                }
+            }
+        } else Text(
             source, style = MaterialTheme.typography.labelLarge, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = from; heading() },
@@ -205,6 +220,8 @@ private fun TrackRow(track: Track, liked: Boolean, a: NowPlayingActions) {
                 DropdownMenuItem({ Text(stringResource(R.string.menu_go_artist)) }, { menu = false; a.onGoArtist() })
                 DropdownMenuItem({ Text(stringResource(R.string.menu_add_playlist)) }, { menu = false; a.onAddToPlaylist() })
                 DropdownMenuItem({ Text(stringResource(R.string.sleep_timer)) }, { menu = false; a.onSleepTimer() })
+                DropdownMenuItem({ Text(stringResource(R.string.party_title)) }, { menu = false; a.onParty() },
+                    leadingIcon = { Icon(Icons.Rounded.Groups, null) })
             }
         }
     }

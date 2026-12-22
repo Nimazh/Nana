@@ -33,6 +33,9 @@ class AppContainer(context: Context) {
     val sleepTimer = app.Nana.playback.SleepTimer()
     val profiles = app.Nana.profile.ProfileStore(context)
     /** Optional Google sign-in; Unavailable when this build has no Firebase configuration. Created on first use. */
+    /** Nana Party (Local): one coordinator per process, attached to the playback service's player. */
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    val party = app.Nana.party.PartyCoordinator(context)
     val auth: app.Nana.auth.AuthGateway by lazy { app.Nana.auth.FirebaseAuthGateway(context) }
 }
 

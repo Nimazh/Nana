@@ -177,6 +177,9 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     // A new section or screen starts with the full bar.
     LaunchedEffect(route) { dockState.expand() }
     val current = vm.currentTrack(lib, player)
+    val party by vm.partyState.collectAsStateWithLifecycle()
+    val partyLabel = if (party.role != app.Nana.party.PartyRole.NONE && party.phase != app.Nana.party.PartyPhase.ENDED)
+        stringResource(R.string.party_indicator, party.members.size + 1) else null
     val hasTrack = current != null && player.queue.isNotEmpty()
     val previousTrack = remember(player.previousIndex, player.queue, lib) { vm.queueTrack(lib, player, player.previousIndex) }
     val nextTrack = remember(player.nextIndex, player.queue, lib) { vm.queueTrack(lib, player, player.nextIndex) }
@@ -275,7 +278,9 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
                         onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
                         onAddToPlaylist = { vm.pickerTrack = t },
                         onSleepTimer = { vm.sleepOpen = true },
+                        onParty = { vm.partyOpen = true },
                     ),
+                    partyLabel = partyLabel,
                     coverModifier = cover,
                     controlsModifier = controls,
                     sourceLabel = source,
@@ -502,6 +507,20 @@ private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.play
         val lyrics = rememberLyrics(current, vm::loadLyrics)
         val lp = vm.prefs.collectAsStateWithLifecycle().value?.lyrics ?: LyricsPrefs()
         NanaSheet({ vm.lyricsOpen = false }) { lyrics?.let { LyricsContent(current, it, vm.position, lp.offsetMs, lp.size.scale) } }
+    }
+    if (vm.partyOpen) {
+        val ps by vm.partyState.collectAsStateWithLifecycle()
+        val p = vm.party
+        val shareable = remember(lib) { vm.shareableTracks(lib) }
+        val close = { vm.partyOpen = false; if (ps.phase == app.Nana.party.PartyPhase.ENDED) p.dismissEnded() }
+        NanaSheet(close) {
+            PartyContent(ps, vm.partyDisplayName(), shareable, remember(p) { PartyActions(
+                onStartHost = p::startHost, onStartDiscovery = p::startDiscovery, onStopDiscovery = p::stopDiscovery,
+                onJoin = { h, port, fp, name -> p.join(h, port, fp, name, null) }, onShare = p::shareTrack,
+                onApprove = p::approve, onDeny = p::deny, onRemove = p::remove, onEnd = p::endHost, onLeave = p::leave,
+                onResync = p::resync, onDone = { p.dismissEnded(); vm.partyOpen = false },
+            ) })
+        }
     }
     if (vm.sleepOpen) {
         val st by vm.sleepTimer.state.collectAsStateWithLifecycle()

@@ -39,26 +39,30 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
         if (liked && !now) dao.like(LikeEntity(id, now())) else if (!liked && now) dao.unlike(id)
     }
 
+    // Party items (party:<id>) are session-scoped streams, not library tracks: never liked, counted or saved.
     suspend fun toggleLike(id: String): Boolean {
+        if (app.Nana.party.PartyIds.isParty(id)) return false
         return if (dao.likeCount(id) > 0) { dao.unlike(id); false } else { dao.like(LikeEntity(id, now())); true }
     }
 
     suspend fun createPlaylist(name: String, trackIds: List<String> = emptyList()): Long {
         val t = now()
         val id = dao.insertPlaylist(PlaylistEntity(name = name.trim(), createdAt = t, updatedAt = t))
-        if (trackIds.isNotEmpty()) dao.setPlaylistTracks(id, trackIds, t)
+        val ids = trackIds.filterNot(app.Nana.party.PartyIds::isParty)
+        if (ids.isNotEmpty()) dao.setPlaylistTracks(id, ids, t)
         return id
     }
     suspend fun renamePlaylist(id: Long, name: String) = dao.renamePlaylist(id, name.trim(), now())
     suspend fun deletePlaylist(id: Long) = dao.deletePlaylist(id)
     suspend fun addToPlaylist(id: Long, trackId: String) {
+        if (app.Nana.party.PartyIds.isParty(trackId)) return
         dao.insertEntries(listOf(PlaylistTrackEntity(playlistId = id, trackId = trackId, position = dao.maxPosition(id) + 1)))
         dao.touchPlaylist(id, now())
     }
     suspend fun playlistTrackIds(id: Long): List<String> = dao.playlistTrackIds(id)
     suspend fun setPlaylistOrder(id: Long, ids: List<String>) = dao.setPlaylistTracks(id, ids, now())
 
-    suspend fun recordPlay(id: String) = dao.recordPlay(id, now())
+    suspend fun recordPlay(id: String) { if (!app.Nana.party.PartyIds.isParty(id)) dao.recordPlay(id, now()) }
     suspend fun clearPlayHistory() = dao.clearStats()
 
     // ---- backup ----
@@ -69,8 +73,11 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
     suspend fun setLiked(id: String) { if (dao.likeCount(id) == 0) dao.like(LikeEntity(id, now())) }
     suspend fun playlistNames(): Set<String> = dao.allPlaylists().map { it.name }.toSet()
 
-    suspend fun saveQueue(ids: List<String>, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
+    suspend fun saveQueue(ids: List<String>, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+        // Defence in depth: a party item must never become part of the saved personal queue.
+        if (ids.any(app.Nana.party.PartyIds::isParty)) return
         dao.saveQueue(ids.mapIndexed { i, t -> QueueItemEntity(i, t) }, PlaybackStateEntity(0, index, positionMs, shuffle, repeatMode, now()))
+    }
 
     /** Cheap save for skips, seeks and periodic position updates when the queue itself is unchanged. */
     suspend fun savePlaybackState(index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =

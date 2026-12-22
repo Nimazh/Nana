@@ -47,6 +47,11 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private lateinit var fading: FadingPlayer
+    private lateinit var guard: app.Nana.party.PartyGuardPlayer
+    /** True while a Nana Party owns the player: the personal queue is neither saved nor counted in history. */
+    @Volatile private var partyActive = false
+    private class Personal(val items: List<MediaItem>, val index: Int, val positionMs: Long, val shuffle: Boolean, val repeat: Int)
+    private var personal: Personal? = null
     private var prefs: Prefs = Prefs()
     private var likedIds: Set<String> = emptySet()
     private var noisyPausedAt = 0L
@@ -73,6 +78,12 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // nanaparty:// items stream from a Local Party host into memory; everything else is Nana's normal source.
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    app.Nana.party.PartyAwareDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)),
+                ),
+            )
             .build()
         player.addListener(listener)
         widgets = app.Nana.widget.WidgetUpdater(this, scope, { id -> container.repository.findTracks(listOf(id)).firstOrNull() }, { id -> id in likedIds })
@@ -85,13 +96,15 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, fading)
+        guard = app.Nana.party.PartyGuardPlayer(fading, container.party)
+        session = MediaSession.Builder(this, guard)
             .setSessionActivity(open)
             .setCallback(SessionCallback())
             .build()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().also { it.setSmallIcon(R.drawable.ic_stat_nana) }
         )
+        container.party.attach(partyBinding)
         scope.launch { restore() }
         scope.launch { container.prefs.flow.collect { applyPrefs(it) } }
         scope.launch { container.repository.likes.collect { likedIds = it.toHashSet(); updateButtons(); widgets.onPlayer(player) } }
@@ -117,6 +130,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         save()
+        container.party.detach(partyBinding)
         widgets.onStopped(player)
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { sendBroadcast(AudioEffects.closeIntent(player.audioSessionId, packageName)) }
@@ -166,7 +180,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun save() {
-        if (restoring || !::player.isInitialized) return
+        // During a party the player holds party items: never write them over the personal queue. The personal queue
+        // was flushed when the party began, so a crash or cold start restores it (paused), not the party.
+        if (restoring || !::player.isInitialized || partyActive) return
         saveJob?.cancel()
         val idx = player.currentMediaItemIndex
         val pos = player.currentPosition.coerceAtLeast(0)
@@ -231,6 +247,7 @@ class PlaybackService : MediaSessionService() {
             if (!isPlaying) return
             consecutiveErrors = 0
             val id = player.currentMediaItem?.mediaId ?: return
+            if (app.Nana.party.PartyIds.isParty(id)) return
             if (id != countedId) {
                 countedId = id
                 container.appScope.launch { runCatching { container.repository.recordPlay(id) } }
@@ -239,6 +256,7 @@ class PlaybackService : MediaSessionService() {
 
         /** Unreadable or missing files are skipped so the queue never stalls. */
         override fun onPlayerError(error: PlaybackException) {
+            if (partyActive) return // the party coordinator retries or reports; never skip through a party queue
             val title = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: "This track"
             consecutiveErrors++
             NanaLog.d("player", "error ${error.errorCodeName} on $title: ${error.message}")
@@ -266,6 +284,8 @@ class PlaybackService : MediaSessionService() {
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: android.os.Bundle,
         ): ListenableFuture<SessionResult> {
+            // In a party, shuffle and repeat belong to the room (one shared song); likes of party items are ignored.
+            if (partyActive && customCommand.customAction != CMD_LIKE.customAction) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             when (customCommand.customAction) {
                 CMD_LIKE.customAction -> player.currentMediaItem?.mediaId?.let { id -> container.appScope.launch { container.repository.toggleLike(id) } }
                 CMD_SHUFFLE.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
@@ -310,9 +330,12 @@ class PlaybackService : MediaSessionService() {
         val old = prefs
         prefs = p
         val pb = p.playback
-        if (player.playbackParameters.speed != pb.speed || player.playbackParameters.pitch != pb.pitch)
+        // A party uses one shared 1x timeline (the guest coordinator owns small speed corrections): personal speed,
+        // pitch, silence skipping and fades are suspended and come back when the party ends.
+        if (!partyActive && (player.playbackParameters.speed != pb.speed || player.playbackParameters.pitch != pb.pitch))
             player.playbackParameters = PlaybackParameters(pb.speed, pb.pitch)
-        if (player.skipSilenceEnabled != pb.skipSilence) player.skipSilenceEnabled = pb.skipSilence
+        val skipSilence = pb.skipSilence && !partyActive
+        if (player.skipSilenceEnabled != skipSilence) player.skipSilenceEnabled = skipSilence
         player.setHandleAudioBecomingNoisy(pb.pauseOnDisconnect)
         if (old.playback.focus != pb.focus || !focusApplied) {
             // Media3 pauses (instead of ducking) for short interruptions when content is speech-like; that is the
@@ -321,8 +344,8 @@ class PlaybackService : MediaSessionService() {
             player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(type).build(), true)
             focusApplied = true
         }
-        fading.fadePlayPause = pb.fadePlayPause
-        fading.fadeSkip = pb.fadeSkip
+        fading.fadePlayPause = pb.fadePlayPause && !partyActive
+        fading.fadeSkip = pb.fadeSkip && !partyActive
         fading.gain = ReplayGain.factor(gainTags, pb.normalization)
         if (old.eq != p.eq || !eqApplied) { container.effects.apply(p.eq); eqApplied = true }
         if (old.notificationActions != p.notificationActions) updateButtons()
@@ -343,6 +366,56 @@ class PlaybackService : MediaSessionService() {
         }
         return if (entries.isEmpty()) null else ReplayGain.parse(entries)
     }
+
+    // ---- Nana Party ----
+
+    private val partyBinding = object : app.Nana.party.PartyPlayerBinding {
+        override val player: Player get() = this@PlaybackService.player
+
+        override fun beginParty() {
+            if (partyActive) return
+            val p = this@PlaybackService.player
+            // Flush the personal queue (duplicates, index, position, shuffle, repeat) before anything changes.
+            saveJob?.cancel()
+            queueDirty = true
+            save()
+            personal = Personal(List(p.mediaItemCount) { p.getMediaItemAt(it) }, p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0), p.shuffleModeEnabled, p.repeatMode)
+            partyActive = true
+            fading.cancelFades()
+            p.pause()
+            p.clearMediaItems()
+            p.shuffleModeEnabled = false
+            p.repeatMode = Player.REPEAT_MODE_OFF
+            p.playbackParameters = PlaybackParameters.DEFAULT
+            applyPrefs(prefs)
+        }
+
+        override fun endParty() {
+            if (!partyActive) return
+            val p = this@PlaybackService.player
+            p.pause()
+            p.clearMediaItems()
+            partyActive = false
+            personal?.let { s ->
+                if (s.items.isNotEmpty()) {
+                    p.setMediaItems(s.items, s.index.coerceIn(0, s.items.lastIndex), s.positionMs)
+                    p.shuffleModeEnabled = s.shuffle
+                    p.repeatMode = s.repeat
+                    p.playWhenReady = false
+                    p.prepare()
+                }
+            }
+            personal = null
+            p.playbackParameters = PlaybackParameters(prefs.playback.speed, prefs.playback.pitch)
+            applyPrefs(prefs)
+            updateButtons()
+        }
+
+        override fun modeChanged() { if (::guard.isInitialized) guard.modeChanged() }
+    }
+
+    @get:VisibleForTesting internal val partyBindingForTest: app.Nana.party.PartyPlayerBinding get() = partyBinding
+    @get:VisibleForTesting internal val partyActiveForTest: Boolean get() = partyActive
 
     // ---- sleep timer ----
 

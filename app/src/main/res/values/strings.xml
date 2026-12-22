@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- Persian is so far provided for Nana Party only (values-fa/strings_party.xml); the rest falls back to English. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="app_name">Nana</string>
     <string name="nav_home">Home</string>
     <string name="nav_library">My Music</string>

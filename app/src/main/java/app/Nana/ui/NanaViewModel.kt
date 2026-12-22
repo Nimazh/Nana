@@ -131,6 +131,8 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
     /** Multi-select "Add to playlist" from the Tracks tab. */
     var pickerTracks by mutableStateOf<List<Track>>(emptyList())
     var sleepOpen by mutableStateOf(false)
+    /** Nana Party sheet (Now Playing overflow, or the party indicator). */
+    var partyOpen by mutableStateOf(false)
     var dialog by mutableStateOf<DialogState?>(null)
     var searchQuery by mutableStateOf("")
     var searchAutoFocus by mutableStateOf(false)
@@ -206,6 +208,16 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
         val q = p.queue.getOrNull(p.currentIndex) ?: return null
         return Track(id, "", q.title.ifBlank { str(R.string.unknown_track) }, q.artist, "", "", p.durationMs, TrackSource.IMPORTED, 0, null)
     }
+
+    // ---- Nana Party (Local) ----
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    val party: app.Nana.party.PartyCoordinator get() = c.party
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    val partyState: StateFlow<app.Nana.party.PartyUiState> get() = c.party.state
+    /** Songs the host may share: real MP3 / M4A files on this phone (never demo tracks). */
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    fun shareableTracks(lib: LibraryState): List<Track> = lib.userTracks.filter(c.party::isShareable)
+    fun partyDisplayName(): String = profileUi.value.name
 
     // ---- playback ----
     fun playList(tracks: List<Track>, index: Int) = c.player.playTracks(tracks, index)
@@ -409,7 +421,7 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True while something covers the main screens (Now Playing, sheets, dialogs): the tab pager doesn't page then. */
     val overlayOpen: Boolean
-        get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || pickerTrack != null || pickerTracks.isNotEmpty()
+        get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || partyOpen || pickerTrack != null || pickerTracks.isNotEmpty()
 
     fun selectTab(t: Tab) {
         editingPlaylist = null
