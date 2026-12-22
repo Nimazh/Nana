@@ -7,7 +7,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyPair
 import java.security.KeyPairGenerator
-import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.Signature
@@ -19,7 +18,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -33,13 +31,9 @@ import javax.net.ssl.X509TrustManager
 class SessionIdentity private constructor(val keyPair: KeyPair, val certificate: X509Certificate) {
     val fingerprint: ByteArray = PartyProtocol.sha256(certificate.encoded)
 
-    fun serverContext(): SSLContext {
-        val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-        val pw = CharArray(0)
-        ks.setKeyEntry("party", keyPair.private, pw, arrayOf(certificate))
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, pw) }
-        return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, SecureRandom()) }
-    }
+    /** Serves this one in-memory key; no platform KeyStore type (BKS/PKCS12) is involved. */
+    fun serverContext(): SSLContext =
+        SSLContext.getInstance("TLS").apply { init(arrayOf(SingleKeyManager(keyPair.private, certificate)), null, SecureRandom()) }
 
     companion object {
         fun create(commonName: String = "Nana Party"): SessionIdentity {
@@ -47,6 +41,18 @@ class SessionIdentity private constructor(val keyPair: KeyPair, val certificate:
             return SessionIdentity(kp, SelfSignedCertificate.create(kp, commonName))
         }
     }
+}
+
+private class SingleKeyManager(private val key: java.security.PrivateKey, private val cert: X509Certificate) : javax.net.ssl.X509ExtendedKeyManager() {
+    private fun alias(keyType: String?) = if (keyType == null || keyType.contains("EC")) ALIAS else null
+    override fun chooseServerAlias(keyType: String?, issuers: Array<out java.security.Principal>?, socket: Socket?) = alias(keyType)
+    override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out java.security.Principal>?, engine: javax.net.ssl.SSLEngine?) = alias(keyType)
+    override fun getServerAliases(keyType: String?, issuers: Array<out java.security.Principal>?) = alias(keyType)?.let { arrayOf(it) }
+    override fun getCertificateChain(alias: String?) = if (alias == ALIAS) arrayOf(cert) else null
+    override fun getPrivateKey(alias: String?) = if (alias == ALIAS) key else null
+    override fun getClientAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String>? = null
+    override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out java.security.Principal>?, socket: Socket?): String? = null
+    private companion object { const val ALIAS = "party" }
 }
 
 /** Minimal DER writer for one X.509 v3 certificate (no extensions), signed with ECDSA-SHA256. */
