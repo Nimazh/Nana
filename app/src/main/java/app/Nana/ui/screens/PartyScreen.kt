@@ -57,6 +57,9 @@ class PartyActions(
     val onDone: () -> Unit = {},
 )
 
+/** Wraps digits (codes, addresses, ms) so RTL text never reorders their groups. */
+private fun ltr(s: String) = Char(0x2066) + s + Char(0x2069)
+
 /** Parses "192.168.43.1:40123" (IPv4 and port only). */
 fun parsePartyAddress(s: String): Pair<String, Int>? {
     val m = Regex("""^\s*(\d{1,3}(?:\.\d{1,3}){3})\s*:\s*(\d{1,5})\s*$""").matchEntire(s.replace('٫', '.').map { c ->
@@ -194,7 +197,7 @@ private fun Host(state: PartyUiState, shareable: List<Track>, a: PartyActions) {
         if (state.port > 0) {
             Spacer(Modifier.height(10.dp))
             state.addresses.forEach { ip ->
-                Text(stringResource(R.string.party_address, "$ip:${state.port}"), style = MaterialTheme.typography.titleMedium.merge(Tabular).copy(textDirection = TextDirection.Ltr),
+                Text(stringResource(R.string.party_address, ltr("$ip:${state.port}")), style = MaterialTheme.typography.titleMedium.merge(Tabular).copy(textDirection = TextDirection.Ltr),
                     color = Nana.Text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Spacer(Modifier.height(4.dp))
@@ -226,7 +229,7 @@ private fun Host(state: PartyUiState, shareable: List<Track>, a: PartyActions) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                         Text(r.name, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.party_request_code, r.code), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+                        Text(stringResource(R.string.party_request_code, ltr(r.code)), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -316,7 +319,7 @@ private fun Guest(state: PartyUiState, a: PartyActions) {
                 PartyPhase.WAITING_FOR_SONG -> stringResource(R.string.party_status_waiting_song)
                 PartyPhase.BUFFERING -> stringResource(R.string.party_status_buffering)
                 PartyPhase.SYNCING -> if (state.rttMs == null) stringResource(R.string.party_latency) else stringResource(R.string.party_status_syncing)
-                PartyPhase.IN_SYNC -> state.syncErrorMs?.let { stringResource(R.string.party_status_in_sync_ms, (if (it >= 0) "+" else "−") + kotlin.math.abs(it)) } ?: stringResource(R.string.party_status_in_sync)
+                PartyPhase.IN_SYNC -> state.syncErrorMs?.let { stringResource(R.string.party_status_in_sync_ms, ltr((if (it >= 0) "+" else "−") + kotlin.math.abs(it))) } ?: stringResource(R.string.party_status_in_sync)
                 PartyPhase.HOST_PAUSED -> stringResource(R.string.party_status_host_paused)
                 PartyPhase.LOCAL_PAUSE -> stringResource(R.string.party_status_local_pause)
                 PartyPhase.RECONNECTING -> stringResource(R.string.party_status_reconnecting)
