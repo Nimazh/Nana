@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -418,7 +419,7 @@ private fun Guest(state: PartyUiState, a: PartyActions) {
                 PartyPhase.WAITING_FOR_SONG -> stringResource(R.string.party_status_waiting_song)
                 PartyPhase.BUFFERING -> stringResource(R.string.party_status_buffering)
                 PartyPhase.SYNCING -> if (state.rttMs == null) stringResource(R.string.party_latency) else stringResource(R.string.party_status_syncing)
-                PartyPhase.IN_SYNC -> state.syncErrorMs?.let { stringResource(R.string.party_status_in_sync_ms, ltr((if (it >= 0) "+" else "−") + kotlin.math.abs(it))) } ?: stringResource(R.string.party_status_in_sync)
+                PartyPhase.IN_SYNC -> state.syncErrorMs?.let { stringResource(R.string.party_status_in_sync_ms, ltr((if (it >= 0) "+" else "−") + String.format(LocalConfiguration.current.locales[0], "%d", kotlin.math.abs(it)))) } ?: stringResource(R.string.party_status_in_sync)
                 PartyPhase.HOST_PAUSED -> stringResource(R.string.party_status_host_paused)
                 PartyPhase.LOCAL_PAUSE -> stringResource(R.string.party_status_local_pause)
                 PartyPhase.RECONNECTING -> stringResource(R.string.party_status_reconnecting)

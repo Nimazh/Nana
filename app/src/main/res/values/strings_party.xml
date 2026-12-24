@@ -84,7 +84,7 @@
     <string name="party_code_valid">Valid for %1$d more min. You approve each person.</string>
     <string name="party_code_none">The code has expired. Make a new one to invite more people.</string>
     <string name="party_code_new">New code</string>
-    <string name="party_code_share">Share code</string>
+    <string name="party_code_share">Share</string>
     <string name="party_share_text">Listen with me on Nana.\nIn Nana, open a song › ⋮ › Nana Party › Online › Join a party, then enter this code (valid for 10 minutes):</string>
     <string name="party_service_down">Reconnecting to the party service. The music keeps playing; nobody new can join until then.</string>
     <string name="party_request_online">Wants to join</string>

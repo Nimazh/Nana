@@ -83,7 +83,7 @@
     <string name="party_code_valid">تا %1$d دقیقهٔ دیگر معتبر است. هر نفر را خودتان تأیید می‌کنید.</string>
     <string name="party_code_none">کد منقضی شده است. برای دعوت افراد دیگر کد تازه بسازید.</string>
     <string name="party_code_new">کد تازه</string>
-    <string name="party_code_share">فرستادن کد</string>
+    <string name="party_code_share">فرستادن</string>
     <string name="party_share_text">بیا با هم در نانا آهنگ گوش بدهیم.\nدر نانا یک آهنگ را باز کن › ⋮ › پارتی نانا › آنلاین › پیوستن به پارتی، و این کد را وارد کن (۱۰ دقیقه معتبر است):</string>
     <string name="party_service_down">در حال اتصال دوباره به سرویس پارتی. موسیقی ادامه دارد؛ تا آن موقع فرد تازه‌ای نمی‌تواند وارد شود.</string>
     <string name="party_request_online">می‌خواهد وارد شود</string>
