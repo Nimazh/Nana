@@ -459,6 +459,8 @@ private val Licenses = listOf(
     "Kotlin, kotlinx.coroutines" to "Apache License 2.0 · JetBrains",
     "Coil" to "Apache License 2.0 · Coil Contributors",
     "Haze" to "Apache License 2.0 · Chris Banes",
+    "OkHttp" to "Apache License 2.0 · Square, Inc.",
+    "WebRTC (webrtc-sdk Android build)" to "BSD 3-Clause License · The WebRTC project authors, webrtc-sdk contributors",
     "Guava" to "Apache License 2.0 · Google",
     "Material Icons" to "Apache License 2.0 · Google",
     "Plus Jakarta Sans" to "SIL Open Font License 1.1 · Tokotype",

@@ -515,12 +515,19 @@ private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.play
         val shareable = remember(lib) { vm.shareableTracks(lib) }
         val close = { vm.partyOpen = false; if (ps.phase == app.Nana.party.PartyPhase.ENDED) p.dismissEnded() }
         NanaSheet(close) {
-            PartyContent(ps, vm.partyDisplayName(), shareable, remember(p) { PartyActions(
+            val account by vm.profileUi.collectAsStateWithLifecycle()
+            val online = when (account.auth) {
+                is app.Nana.auth.AuthState.SignedIn -> OnlineAccess.READY
+                is app.Nana.auth.AuthState.SignedOut -> OnlineAccess.SIGNED_OUT
+                is app.Nana.auth.AuthState.Unavailable -> OnlineAccess.UNAVAILABLE
+            }
+            PartyContent(ps, vm.partyDisplayName(), shareable, remember(p, actions) { PartyActions(
                 onStartHost = p::startHost, onStartDiscovery = p::startDiscovery, onStopDiscovery = p::stopDiscovery,
                 onJoin = { h, port, fp, name -> p.join(h, port, fp, name, null) }, onShare = p::shareTrack,
                 onApprove = p::approve, onDeny = p::deny, onRemove = p::remove, onEnd = p::endHost, onLeave = p::leave,
                 onResync = p::resync, onDone = { p.dismissEnded(); vm.partyOpen = false },
-            ) })
+                onStartOnline = p::startOnlineHost, onJoinOnline = p::joinOnline, onNewCode = p::newInvite, onSignIn = actions.signIn,
+            ) }, online = online)
         }
     }
     if (vm.sleepOpen) {

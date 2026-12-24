@@ -7,7 +7,25 @@ import java.io.OutputStream
 import javax.net.ssl.SSLSocket
 
 /** Everything a guest's media requests need. The token is revoked by the host on removal or when the party ends. */
-data class MediaLink(val host: String, val port: Int, val fingerprint: ByteArray, val token: String)
+data class MediaLink(val host: String, val port: Int, val fingerprint: ByteArray, val token: String) : PartyMediaOpener {
+    /** One TLS connection per range, pinned to the host's certificate. Closing it cancels the transfer. */
+    override fun open(itemId: String, generation: Int, position: Long, length: Long): PartyMediaStream {
+        val s = PartyTls.connect(host, port, fingerprint)
+        try {
+            PartyProtocol.write(s.outputStream, PartyProtocol.msg(PartyProtocol.RANGE) {
+                put("tok", token); put("item", itemId); put("gen", generation); put("pos", position); put("len", length)
+            })
+            val input = BufferedInputStream(s.inputStream, PartyProtocol.CHUNK)
+            val header = PartyProtocol.readJson(input) ?: throw java.io.EOFException("no response")
+            if (!header.optBoolean("ok")) throw PartyMediaRefused(header.optString("err"))
+            return object : PartyMediaStream {
+                override val length = header.getLong("len")
+                override fun read(buffer: ByteArray, offset: Int, length: Int) = input.read(buffer, offset, length)
+                override fun close() { runCatching { s.close() } }
+            }
+        } catch (e: Exception) { runCatching { s.close() }; throw e }
+    }
+}
 
 /**
  * Local Party guest: one TLS control connection to the host (pinned after the first handshake), clock pings, room
@@ -21,21 +39,10 @@ class LocalPartyGuest(
     private val avatar: String?,
     private val listener: Listener,
     private val clock: () -> Long,
-) {
-    interface Listener {
-        fun onVerificationCode(code: String)
-        fun onWelcome(link: MediaLink)
-        fun onState(state: RoomState)
-        fun onMembers(members: List<Member>)
-        fun onClockSample()
-        /** [reason]: denied, removed, ended, full, busy, version, expired, unreachable, identity. Final. */
-        fun onClosed(reason: String)
-        /** Lost the control connection; trying to resume. */
-        fun onReconnecting()
-        fun onReconnected() {}
-    }
+) : PartyGuestTransport {
+    interface Listener : PartyGuestListener
 
-    val clockEstimator = ClockEstimator()
+    override val clockEstimator = ClockEstimator()
     @Volatile private var socket: SSLSocket? = null
     @Volatile private var out: OutputStream? = null
     @Volatile private var closed = false
@@ -43,7 +50,7 @@ class LocalPartyGuest(
     @Volatile private var token: String? = null
     private var pingId = 0L
 
-    fun connect() { Thread({ run() }, "party-guest").apply { isDaemon = true; start() } }
+    override fun connect() { Thread({ run() }, "party-guest").apply { isDaemon = true; start() } }
 
     private fun run() {
         var finalReason: String? = null
@@ -121,7 +128,7 @@ class LocalPartyGuest(
 
     @Synchronized private fun send(m: JSONObject) { out?.let { PartyProtocol.write(it, m) } }
 
-    fun close() {
+    override fun close() {
         if (closed) return
         closed = true
         runCatching { send(PartyProtocol.msg(PartyProtocol.BYE)) }

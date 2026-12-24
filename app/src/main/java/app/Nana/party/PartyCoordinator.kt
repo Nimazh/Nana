@@ -23,14 +23,23 @@ import kotlin.math.abs
 
 enum class PartyRole { NONE, HOST, GUEST }
 
+/** LOCAL: same Wi-Fi or hotspot, no internet. ONLINE: any networks, needs Google sign-in. */
+enum class PartyMode { LOCAL, ONLINE }
+
 enum class PartyPhase {
     IDLE, STARTING, HOSTING, CONNECTING, AWAITING_APPROVAL, WAITING_FOR_SONG, BUFFERING, SYNCING, IN_SYNC,
     HOST_PAUSED, LOCAL_PAUSE, RECONNECTING, ENDED,
 }
 
-enum class PartyEndReason { LEFT, ENDED_BY_HOST, DENIED, REMOVED, FULL, BUSY, HOST_LOST, UNREACHABLE, IDENTITY, VERSION, PLAYER_GONE, NO_NETWORK, ERROR }
+enum class PartyEndReason { LEFT, ENDED_BY_HOST, DENIED, REMOVED, FULL, BUSY, HOST_LOST, UNREACHABLE, IDENTITY, VERSION, PLAYER_GONE, NO_NETWORK, ERROR,
+    // Online
+    SIGN_IN, BAD_CODE, SLOW_DOWN, NO_INTERNET, ONLINE_OFF, NOT_INVITED, NO_ANSWER, TIME_UP, OTHER_DEVICE, NO_ROUTE, NOT_MEMBER, UNSUPPORTED,
+}
 
 enum class ShareError { UNSUPPORTED_FORMAT, UNREADABLE }
+
+/** Online invite; [until] is on this phone's elapsed-time clock. */
+data class PartyInvite(val code: String, val until: Long)
 
 data class PartyUiState(
     val role: PartyRole = PartyRole.NONE,
@@ -51,6 +60,15 @@ data class PartyUiState(
     val shareError: ShareError? = null,
     val discovered: List<DiscoveredHost> = emptyList(),
     val discovering: Boolean = false,
+    /** Online host: the current invite code, null while there is none (yet). */
+    val invite: PartyInvite? = null,
+    /** Online guest: the host's name, shown while waiting for approval. */
+    val hostName: String = "",
+    /** Online guest: true = through a relay, false = directly, null = not known yet. */
+    val relayed: Boolean? = null,
+    /** Online host: false while the party service is unreachable (music keeps going; nobody new can join). */
+    val serviceUp: Boolean = true,
+    val mode: PartyMode = PartyMode.LOCAL,
 )
 
 /** What the playback service gives the coordinator: its one player, plus entering/leaving party mode safely. */
@@ -66,13 +84,19 @@ interface PartyPlayerBinding {
 }
 
 /**
- * Service-owned Nana Party coordinator (one per process). Host: serves the chosen song over the LAN and keeps the
+ * Service-owned Nana Party coordinator (one per process). Host: serves the chosen song (over the LAN, or data channels when Online) and keeps the
  * shared timeline (scheduled start, pause, seek, heartbeats re-anchored from the host's real position). Guest:
  * estimates the host clock, schedules its start on that clock, and corrects drift with bounded speed changes or a
  * re-alignment. All player access happens on the main (player application) looper; networking runs on its own threads.
  */
 @UnstableApi
-class PartyCoordinator(private val context: Context, private val clock: () -> Long = { SystemClock.elapsedRealtime() }) : PartyGuardPlayer.Policy {
+class PartyCoordinator(
+    private val context: Context,
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
+    /** Null in builds without the online service. */
+    private val onlineApi: (() -> OnlineApi)? = null,
+    private val peerFactory: () -> PeerFactory = { WebRtcPeers.get(context) },
+) : PartyGuardPlayer.Policy {
     private val main = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(PartyUiState())
     val state: StateFlow<PartyUiState> = _state.asStateFlow()
@@ -81,9 +105,11 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
     private var binding: PartyPlayerBinding? = null
     private var role = PartyRole.NONE
     private var inParty = false
+    /** Events from a party that is already over must not touch the next one. */
+    private var session = 0
 
     // host
-    private var host: LocalPartyHost? = null
+    private var host: PartyHostTransport? = null
     private data class Shared(val item: PartyItem, val uri: Uri)
     @Volatile private var shared: Shared? = null
     private var generation = 0
@@ -92,7 +118,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
     private var pendingStart: Runnable? = null
 
     // guest
-    private var guest: LocalPartyGuest? = null
+    private var guest: PartyGuestTransport? = null
     private var room: RoomState? = null
     private var localPaused = false
     private data class Align(val positionMs: Long, val startHostMs: Long, val attempt: Int, val sinceLocal: Long)
@@ -160,6 +186,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
         val lan = LanAddresses.candidates()
         if (lan.isEmpty()) return update { PartyUiState(phase = PartyPhase.ENDED, endReason = PartyEndReason.NO_NETWORK) }
         role = PartyRole.HOST
+        val n = ++session
         epoch = PartyProtocol.randomId(8); revision = 0; shared = null
         val name = roomName.trim().take(40).ifBlank { "Nana" }
         _state.value = PartyUiState(PartyRole.HOST, PartyPhase.STARTING, roomName = name, addresses = lan.map { it.address })
@@ -167,10 +194,10 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
         Thread({
             try {
                 val identity = SessionIdentity.create()
-                val h = LocalPartyHost(identity, ::openShared, hostListener, clock)
+                val h = LocalPartyHost(identity, ::openShared, HostEvents(n), clock)
                 h.start()
                 main.post {
-                    if (role != PartyRole.HOST) { h.stop(); return@post }
+                    if (n != session) { h.stop(); return@post }
                     host = h
                     nsd.advertise("Nana · $name", h.port, identity.fingerprint)
                     update { copy(phase = PartyPhase.HOSTING, port = h.port) }
@@ -179,15 +206,66 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
                 }
             } catch (e: Exception) {
                 NanaLog.d("party", "host start failed: ${e.message}")
-                main.post { stopHost(PartyEndReason.ERROR) }
+                main.post { if (n == session) stopHost(PartyEndReason.ERROR) }
             }
         }, "party-host-start").start()
     }
 
-    private val hostListener = object : LocalPartyHost.Listener {
-        override fun onJoinRequests(requests: List<JoinRequest>) { main.post { if (role == PartyRole.HOST) update { copy(requests = requests) } } }
-        override fun onMembers(members: List<Member>) { main.post { if (role == PartyRole.HOST) update { copy(members = members) } } }
+    /** Hosts over the internet: the party service hands out a code and introduces the phones; music flows between them. */
+    fun startOnlineHost(displayName: String) {
+        if (role != PartyRole.NONE) return
+        val b = binding ?: return update { PartyUiState(mode = PartyMode.ONLINE, phase = PartyPhase.ENDED, endReason = PartyEndReason.PLAYER_GONE) }
+        val api = onlineApi?.invoke() ?: return update { PartyUiState(mode = PartyMode.ONLINE, phase = PartyPhase.ENDED, endReason = PartyEndReason.ONLINE_OFF) }
+        role = PartyRole.HOST
+        val n = ++session
+        epoch = PartyProtocol.randomId(8); revision = 0; shared = null
+        val name = cleanName(displayName, "Nana")
+        _state.value = PartyUiState(PartyRole.HOST, PartyPhase.STARTING, roomName = name, mode = PartyMode.ONLINE)
+        b.beginParty(); inParty = true; b.modeChanged()
+        val h = OnlinePartyHost(api, peerFactory, ::openShared, name, HostEvents(n), clock)
+        host = h
+        h.start()
+    }
+
+    /** Replaces the invite code; the old one stops working. */
+    fun newInvite() { (host as? OnlinePartyHost)?.newInvite() }
+
+    private inner class HostEvents(private val n: Int) : LocalPartyHost.Listener, OnlinePartyHost.Listener {
+        private fun on(f: () -> Unit) { main.post { if (n == session && role == PartyRole.HOST) f() } }
+        override fun onJoinRequests(requests: List<JoinRequest>) = on { update { copy(requests = requests) } }
+        override fun onMembers(members: List<Member>) = on { update { copy(members = members) } }
         override fun onLog(message: String) = NanaLog.d("party", message)
+        override fun onOpen() = on {
+            update { copy(phase = PartyPhase.HOSTING) }
+            publish(playing = false, positionMs = 0, atHost = clock())
+            main.postDelayed(heartbeat, HEARTBEAT_MS)
+        }
+        override fun onInvite(code: String?, expiresInMs: Long) { val until = clock() + expiresInMs; on { update { copy(invite = code?.let { PartyInvite(it, until) }) } } }
+        override fun onSignalingChanged(up: Boolean) = on { update { copy(serviceUp = up) } }
+        // "ended" from the service: this account started another party, perhaps on another phone.
+        override fun onClosed(reason: String) = on { stopHost(if (reason == "ended") PartyEndReason.OTHER_DEVICE else endReason(reason)) }
+    }
+
+    private fun cleanName(s: String, fallback: String) = s.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT && it != '\u200c' }.trim().take(40).ifBlank { fallback }
+
+    private fun endReason(reason: String): PartyEndReason = when (reason) {
+        "left" -> PartyEndReason.LEFT
+        "denied" -> PartyEndReason.DENIED; "removed" -> PartyEndReason.REMOVED; "ended" -> PartyEndReason.ENDED_BY_HOST
+        "full", "room_full" -> PartyEndReason.FULL; "busy", "room_busy" -> PartyEndReason.BUSY; "version" -> PartyEndReason.VERSION
+        "identity" -> PartyEndReason.IDENTITY
+        "unreachable" -> PartyEndReason.UNREACHABLE
+        "sign_in_required", "invalid_session", "google_required" -> PartyEndReason.SIGN_IN
+        "invite_unavailable" -> PartyEndReason.BAD_CODE
+        "slow_down" -> PartyEndReason.SLOW_DOWN
+        "network" -> PartyEndReason.NO_INTERNET
+        "private_beta" -> PartyEndReason.NOT_INVITED
+        "expired" -> if (inParty) PartyEndReason.TIME_UP else PartyEndReason.NO_ANSWER
+        "replaced" -> PartyEndReason.OTHER_DEVICE
+        "no_route" -> PartyEndReason.NO_ROUTE
+        "not_member" -> PartyEndReason.NOT_MEMBER
+        "unsupported" -> PartyEndReason.UNSUPPORTED
+        "host_lost", "dropped" -> PartyEndReason.HOST_LOST
+        else -> PartyEndReason.ONLINE_OFF // service_full, online_disabled, temporarily_unavailable, service_5xx ...
     }
 
     fun approve(guestId: String) { val h = host ?: return; Thread { h.approve(guestId) }.start() }
@@ -330,7 +408,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
         role = PartyRole.NONE
         val was = inParty; inParty = false
         binding?.let { if (was && restore) it.endParty(); it.modeChanged() }
-        _state.value = PartyUiState(phase = PartyPhase.ENDED, endReason = reason)
+        _state.value = PartyUiState(phase = PartyPhase.ENDED, endReason = reason, mode = _state.value.mode)
     }
 
     // ================= guest =================
@@ -346,17 +424,42 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
         if (role != PartyRole.NONE) return
         if (binding == null) return update { PartyUiState(phase = PartyPhase.ENDED, endReason = PartyEndReason.PLAYER_GONE) }
         stopDiscovery()
-        role = PartyRole.GUEST
-        room = null; localPaused = false; aligning = null; errorSamples.clear()
+        val n = enterAsGuest()
         _state.value = PartyUiState(PartyRole.GUEST, PartyPhase.CONNECTING, addresses = listOf(hostAddress), port = port)
-        val g = LocalPartyGuest(hostAddress, port, fingerprint, displayName.trim().take(40).ifBlank { "Guest" }, avatar, guestListener, clock)
+        val g = LocalPartyGuest(hostAddress, port, fingerprint, displayName.trim().take(40).ifBlank { "Guest" }, avatar, GuestEvents(n), clock)
         guest = g
         g.connect()
     }
 
-    private val guestListener = object : LocalPartyGuest.Listener {
+    private fun enterAsGuest(): Int {
+        role = PartyRole.GUEST
+        room = null; localPaused = false; aligning = null; errorSamples.clear()
+        return ++session
+    }
+
+    /** Joins over the internet with the host's code. The host still has to approve. */
+    fun joinOnline(code: String, displayName: String) {
+        if (role != PartyRole.NONE) return
+        if (binding == null) return update { PartyUiState(mode = PartyMode.ONLINE, phase = PartyPhase.ENDED, endReason = PartyEndReason.PLAYER_GONE) }
+        val api = onlineApi?.invoke() ?: return update { PartyUiState(mode = PartyMode.ONLINE, phase = PartyPhase.ENDED, endReason = PartyEndReason.ONLINE_OFF) }
+        stopDiscovery()
+        val n = enterAsGuest()
+        _state.value = PartyUiState(PartyRole.GUEST, PartyPhase.CONNECTING, mode = PartyMode.ONLINE)
+        val g = OnlinePartyGuest(api, peerFactory, code, cleanName(displayName, "Guest"), GuestEvents(n), clock)
+        guest = g
+        g.connect()
+    }
+
+    /** Signing out ends an online party; a Local one needs no account. */
+    fun onSignedOut() {
+        if (_state.value.mode != PartyMode.ONLINE) return
+        if (role == PartyRole.HOST) stopHost(PartyEndReason.SIGN_IN) else if (role == PartyRole.GUEST) stopGuest(PartyEndReason.SIGN_IN)
+    }
+
+    private inner class GuestEvents(private val n: Int) : LocalPartyGuest.Listener, OnlinePartyGuest.Listener {
+        private fun post(f: () -> Unit) { main.post { if (n == session && role == PartyRole.GUEST) f() } }
         override fun onVerificationCode(code: String) = post { update { copy(phase = PartyPhase.AWAITING_APPROVAL, code = code) } }
-        override fun onWelcome(link: MediaLink) = post {
+        override fun onWelcome(link: PartyMediaOpener) = post {
             PartyMediaRouter.link = link
             if (!inParty) {
                 val b = binding ?: return@post stopGuest(PartyEndReason.PLAYER_GONE, restore = false)
@@ -365,6 +468,10 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
                 main.postDelayed(tick, TICK_MS)
             }
         }
+        override fun onWaiting(hostName: String) = post { update { copy(phase = PartyPhase.AWAITING_APPROVAL, hostName = hostName) } }
+        override fun onAdmitted() = post { if (!inParty) update { copy(phase = PartyPhase.CONNECTING) } }
+        override fun onRoute(relayed: Boolean) = post { update { copy(relayed = relayed) } }
+        override fun onLog(message: String) = NanaLog.d("party", message)
         override fun onState(state: RoomState) = post { applyState(state) }
         override fun onMembers(members: List<Member>) = post { update { copy(members = members) } }
         override fun onClockSample() = post {
@@ -372,12 +479,8 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
             if (aligning == null && scheduledPlay == null && room?.playing == true && !localPaused && binding?.player?.isPlaying == false) realign()
         }
         override fun onClosed(reason: String) = post {
-            stopGuest(when (reason) {
-                "denied" -> PartyEndReason.DENIED; "removed" -> PartyEndReason.REMOVED; "ended" -> PartyEndReason.ENDED_BY_HOST
-                "full" -> PartyEndReason.FULL; "busy" -> PartyEndReason.BUSY; "version" -> PartyEndReason.VERSION
-                "host_lost", "dropped", "expired" -> PartyEndReason.HOST_LOST; "identity" -> PartyEndReason.IDENTITY
-                else -> PartyEndReason.UNREACHABLE
-            })
+            // Local: an expired session token means the host dropped this phone.
+            stopGuest(if (reason == "expired" && _state.value.mode == PartyMode.LOCAL) PartyEndReason.HOST_LOST else endReason(reason))
         }
         override fun onReconnecting() = post {
             update { copy(phase = PartyPhase.RECONNECTING) }
@@ -386,10 +489,12 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
             reconnectPause = r
             main.postDelayed(r, 3_000)
         }
-        override fun onReconnected() = post { reconnectPause?.let(main::removeCallbacks); reconnectPause = null }
+        override fun onReconnected() = post {
+            reconnectPause?.let(main::removeCallbacks); reconnectPause = null
+            // Apply the last known room again: right status, and playback re-aligned to the host. Newer states follow.
+            if (_state.value.phase == PartyPhase.RECONNECTING) room?.let { room = null; applyState(it) }
+        }
     }
-
-    private fun post(f: () -> Unit) { main.post { if (role == PartyRole.GUEST) f() } }
 
     private fun applyState(s: RoomState) {
         if (!inParty) return
@@ -403,7 +508,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
             cancelGuestSchedule(); p.pause()
             return update { copy(phase = PartyPhase.WAITING_FOR_SONG) }
         }
-        val changedItem = prev?.item?.id != item.id || prev?.item?.generation != item.generation || p.currentMediaItem?.mediaId != PartyIds.mediaId(item)
+        val changedItem = p.currentMediaItem?.mediaId != PartyIds.mediaId(item) // every share gets a new random id
         if (changedItem) loadItem(item)
         if (!s.playing || s.ended) {
             cancelGuestSchedule()
@@ -543,7 +648,7 @@ class PartyCoordinator(private val context: Context, private val clock: () -> Lo
             }
             b.modeChanged()
         }
-        _state.value = PartyUiState(phase = PartyPhase.ENDED, endReason = reason)
+        _state.value = PartyUiState(phase = PartyPhase.ENDED, endReason = reason, mode = _state.value.mode)
     }
 
     private fun onPartyPlayerError(error: PlaybackException) {

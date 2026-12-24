@@ -381,6 +381,8 @@ class PlaybackService : MediaSessionService() {
             save()
             personal = Personal(List(p.mediaItemCount) { p.getMediaItemAt(it) }, p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0), p.shuffleModeEnabled, p.repeatMode)
             partyActive = true
+            // Streaming to or from other phones with the screen off needs the network awake too.
+            this@PlaybackService.player.setWakeMode(C.WAKE_MODE_NETWORK)
             fading.cancelFades()
             p.pause()
             p.clearMediaItems()
@@ -396,6 +398,7 @@ class PlaybackService : MediaSessionService() {
             p.pause()
             p.clearMediaItems()
             partyActive = false
+            this@PlaybackService.player.setWakeMode(C.WAKE_MODE_LOCAL)
             personal?.let { s ->
                 if (s.items.isNotEmpty()) {
                     p.setMediaItems(s.items, s.index.coerceIn(0, s.items.lastIndex), s.positionMs)

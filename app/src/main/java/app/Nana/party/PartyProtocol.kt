@@ -113,7 +113,7 @@ data class RoomState(
     }
 }
 
-data class Member(val id: String, val name: String, val avatar: String?, val host: Boolean)
+data class Member(val id: String, val name: String, val avatar: String?, val host: Boolean, val connected: Boolean = true)
 
 /** Uri for a remote item: nanaparty://item/<id>?g=<generation>. Never contains a host path. */
 object PartyIds {

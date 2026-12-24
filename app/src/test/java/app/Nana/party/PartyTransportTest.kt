@@ -60,7 +60,7 @@ class PartyTransportTest {
         val code = LinkedBlockingQueue<String>(); val welcome = LinkedBlockingQueue<MediaLink>(); val states = LinkedBlockingQueue<RoomState>()
         val closed = LinkedBlockingQueue<String>(); @Volatile var samples = 0
         override fun onVerificationCode(code: String) { this.code.put(code) }
-        override fun onWelcome(link: MediaLink) { welcome.put(link) }
+        override fun onWelcome(link: PartyMediaOpener) { welcome.put(link as MediaLink) }
         override fun onState(state: RoomState) { states.put(state) }
         override fun onMembers(members: List<Member>) {}
         override fun onClockSample() { samples++ }

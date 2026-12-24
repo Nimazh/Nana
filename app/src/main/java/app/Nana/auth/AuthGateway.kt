@@ -10,6 +10,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import app.Nana.party.OnlineError
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -41,6 +42,8 @@ interface AuthGateway {
     /** Shows Google's account chooser (only when the user asked for it). [activity] must be an Activity context. */
     suspend fun signIn(activity: Context): AuthResult
     suspend fun signOut(context: Context)
+    /** The current session's Firebase ID token for Nana's own party service. Blocks; never call on the main thread. Null when signed out. */
+    fun idToken(refresh: Boolean): String? = null
 }
 
 /**
@@ -95,6 +98,13 @@ class FirebaseAuthGateway(context: Context) : AuthGateway {
         auth?.signOut()
         runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
         _state.value = initial()
+    }
+
+    override fun idToken(refresh: Boolean): String? = auth?.currentUser?.let { user ->
+        try { com.google.android.gms.tasks.Tasks.await(user.getIdToken(refresh), 15, java.util.concurrent.TimeUnit.SECONDS).token }
+        // Offline is not "signed out": let the caller retry.
+        catch (e: java.util.concurrent.ExecutionException) { if (e.cause is FirebaseNetworkException) throw OnlineError("network") else null }
+        catch (e: java.util.concurrent.TimeoutException) { throw OnlineError("network") }
     }
 
     private suspend fun <T> awaitTask(task: com.google.android.gms.tasks.Task<T>): T = suspendCancellableCoroutine { cont ->

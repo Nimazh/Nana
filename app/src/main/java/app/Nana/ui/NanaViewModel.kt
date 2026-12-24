@@ -140,6 +140,7 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
     private var lyricsTarget: Track? = null
 
     init {
+        watchPartyAccount()
         viewModelScope.launch {
             c.playbackNotices.filterNotNull().collect { n ->
                 notify(getApplication<Application>().getString(if (n.skipped) R.string.error_skipped else R.string.error_stopped, n.title))
@@ -209,7 +210,7 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
         return Track(id, "", q.title.ifBlank { str(R.string.unknown_track) }, q.artist, "", "", p.durationMs, TrackSource.IMPORTED, 0, null)
     }
 
-    // ---- Nana Party (Local) ----
+    // ---- Nana Party ----
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
     val party: app.Nana.party.PartyCoordinator get() = c.party
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
@@ -218,6 +219,10 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
     fun shareableTracks(lib: LibraryState): List<Track> = lib.userTracks.filter(c.party::isShareable)
     fun partyDisplayName(): String = profileUi.value.name
+
+    /** Signing out ends an online party (Local needs no account). */
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    private fun watchPartyAccount() = viewModelScope.launch { c.auth.state.collect { if (it is AuthState.SignedOut) c.party.onSignedOut() } }
 
     // ---- playback ----
     fun playList(tracks: List<Track>, index: Int) = c.player.playTracks(tracks, index)

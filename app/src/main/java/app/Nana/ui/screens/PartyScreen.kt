@@ -1,5 +1,7 @@
 package app.Nana.ui.screens
 
+import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,9 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -41,6 +49,7 @@ import app.Nana.ui.components.PillButton
 import app.Nana.ui.components.formatTime
 import app.Nana.ui.theme.Nana
 import app.Nana.ui.theme.Tabular
+import kotlinx.coroutines.delay
 
 class PartyActions(
     val onStartHost: (String) -> Unit = {},
@@ -55,7 +64,14 @@ class PartyActions(
     val onLeave: () -> Unit = {},
     val onResync: () -> Unit = {},
     val onDone: () -> Unit = {},
+    val onStartOnline: (String) -> Unit = {},
+    val onJoinOnline: (code: String, name: String) -> Unit = { _, _ -> },
+    val onNewCode: () -> Unit = {},
+    val onSignIn: () -> Unit = {},
 )
+
+/** Whether this phone can use Online now. */
+enum class OnlineAccess { READY, SIGNED_OUT, UNAVAILABLE }
 
 /** Wraps digits (codes, addresses, ms) so RTL text never reorders their groups. */
 private fun ltr(s: String) = Char(0x2066) + s + Char(0x2069)
@@ -70,17 +86,18 @@ fun parsePartyAddress(s: String): Pair<String, Int>? {
 }
 
 /**
- * Nana Party sheet: start or join (Local; Online is labelled as not in this version), the host's room (address,
- * song choice, join requests with verification codes, people) and the guest's status. Flat rows, 48 dp targets.
+ * Nana Party sheet: start or join, Local or Online; the host's room (address or invite code, song choice, join
+ * requests, people) and the guest's status. Flat rows, 48 dp targets.
  */
 @Composable
-fun PartyContent(state: PartyUiState, defaultName: String, shareable: List<Track>, a: PartyActions, modifier: Modifier = Modifier) {
+fun PartyContent(state: PartyUiState, defaultName: String, shareable: List<Track>, a: PartyActions, modifier: Modifier = Modifier,
+    online: OnlineAccess = OnlineAccess.READY, startOnline: Boolean = false) {
     Column(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
         when {
             state.phase == PartyPhase.ENDED -> Ended(state, a)
             state.role == PartyRole.HOST -> Host(state, shareable, a)
             state.role == PartyRole.GUEST -> Guest(state, a)
-            else -> Landing(defaultName, state, a)
+            else -> Landing(defaultName, state, a, online, startOnline)
         }
     }
 }
@@ -92,24 +109,36 @@ private fun Title(text: String, sub: String? = null) {
 }
 
 @Composable
-private fun Landing(defaultName: String, state: PartyUiState, a: PartyActions) {
+private fun Landing(defaultName: String, state: PartyUiState, a: PartyActions, access: OnlineAccess, startOnline: Boolean) {
+    var online by rememberSaveable { mutableStateOf(startOnline) }
     var name by rememberSaveable { mutableStateOf(defaultName) }
     var joining by rememberSaveable { mutableStateOf(false) }
-    if (joining) return Join(name, state, a) { joining = false }
+    if (joining) return if (online) JoinOnline(name, a) { joining = false } else Join(name, state, a) { joining = false }
     Title(stringResource(R.string.party_title), stringResource(R.string.party_subtitle))
     Spacer(Modifier.height(16.dp))
     NameField(name) { name = it }
     Spacer(Modifier.height(12.dp))
-    ModeRow(Icons.Rounded.Wifi, stringResource(R.string.party_mode_local), stringResource(R.string.party_mode_local_desc), enabled = true)
-    ModeRow(Icons.Rounded.Public, stringResource(R.string.party_mode_online), stringResource(R.string.party_mode_online_desc), enabled = false,
-        badge = stringResource(R.string.party_pending))
+    Column(Modifier.selectableGroup()) {
+        ModeRow(Icons.Rounded.Wifi, stringResource(R.string.party_mode_local), stringResource(R.string.party_mode_local_desc), !online) { online = false }
+        ModeRow(Icons.Rounded.Public, stringResource(R.string.party_mode_online), stringResource(R.string.party_mode_online_desc), online) { online = true }
+    }
     Spacer(Modifier.height(14.dp))
+    if (online && access != OnlineAccess.READY) {
+        Text(stringResource(if (access == OnlineAccess.SIGNED_OUT) R.string.party_online_signin else R.string.party_online_unavailable),
+            style = MaterialTheme.typography.bodyMedium, color = Nana.Text)
+        if (access == OnlineAccess.SIGNED_OUT) {
+            Spacer(Modifier.height(12.dp))
+            PillButton(stringResource(R.string.party_online_signin_button), a.onSignIn, Modifier.fillMaxWidth(), icon = Icons.Rounded.AccountCircle)
+        }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PillButton(stringResource(R.string.party_start), { a.onStartHost(name) }, Modifier.weight(1f), icon = Icons.Rounded.Speaker)
+        PillButton(stringResource(R.string.party_start), { if (online) a.onStartOnline(name) else a.onStartHost(name) }, Modifier.weight(1f), icon = Icons.Rounded.Speaker)
         PillButton(stringResource(R.string.party_join), { joining = true }, Modifier.weight(1f), icon = Icons.Rounded.GroupAdd, primary = false)
     }
     Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.party_limits), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+    Text(stringResource(R.string.party_limits) + if (online) " " + stringResource(R.string.party_online_lasts) else "", style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+    if (online) Text(stringResource(R.string.party_online_privacy), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, modifier = Modifier.padding(top = 6.dp))
 }
 
 @Composable
@@ -125,16 +154,75 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-private fun ModeRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, desc: String, enabled: Boolean, badge: String? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = if (enabled) Nana.Accent else Nana.Disabled, modifier = Modifier.size(24.dp))
+private fun ModeRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, desc: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).selectable(selected, role = Role.RadioButton, onClick = onSelect).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (selected) Nana.Accent else Nana.Muted, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) Nana.Text else Nana.Muted)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Nana.Text)
             Text(desc, style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
         }
-        if (badge != null) Text(badge, style = MaterialTheme.typography.labelSmall, color = Nana.Muted,
-            modifier = Modifier.border(1.dp, Nana.Hairline, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+        Icon(if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked, null, tint = if (selected) Nana.Accent else Nana.Muted, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun SheetHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.party_back), tint = Nana.Text)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Text, modifier = Modifier.semantics { heading() })
+    }
+}
+
+@Composable
+private fun JoinOnline(name: String, a: PartyActions, onBack: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    fun submit() { val c = OnlineApi.normalizeCode(code); if (c == null) bad = true else a.onJoinOnline(c, name) }
+    SheetHeader(stringResource(R.string.party_join), onBack)
+    Section(stringResource(R.string.party_enter_code))
+    OutlinedTextField(code, { code = it.take(20).uppercase(java.util.Locale.ROOT); bad = false }, Modifier.fillMaxWidth(), singleLine = true, isError = bad,
+        placeholder = { Text("K7MP-2QXA", color = Nana.Disabled, letterSpacing = 3.sp) },
+        supportingText = { Text(stringResource(if (bad) R.string.party_bad_code else R.string.party_enter_code_hint), color = if (bad) Nana.Accent else Nana.Muted) },
+        textStyle = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Ltr, letterSpacing = 3.sp),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { submit() }), colors = fieldColors())
+    Spacer(Modifier.height(8.dp))
+    PillButton(stringResource(R.string.party_ask_host), { submit() }, Modifier.fillMaxWidth())
+}
+
+/** The invite code, how long it still works, and ways to pass it on. */
+@Composable
+private fun InviteBlock(invite: PartyInvite?, serviceUp: Boolean, a: PartyActions) {
+    val ctx = LocalContext.current
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(invite) { while (true) { now = SystemClock.elapsedRealtime(); delay(5_000) } }
+    Section(stringResource(R.string.party_code_title))
+    if (invite != null && invite.until > now) {
+        val shown = OnlineApi.displayCode(invite.code)
+        val text = stringResource(R.string.party_share_text) + "\n\n" + shown
+        Text(shown, style = MaterialTheme.typography.displaySmall.merge(Tabular).copy(textDirection = TextDirection.Ltr, letterSpacing = 3.sp), fontWeight = FontWeight.Bold,
+            color = Nana.Text, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth().semantics { contentDescription = shown.toList().joinToString(" ") })
+        Text(stringResource(R.string.party_code_valid, ((invite.until - now + 59_999) / 60_000).toInt()), style = MaterialTheme.typography.bodySmall, color = Nana.Muted,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(stringResource(R.string.party_code_new), a.onNewCode, Modifier.weight(1f), primary = false)
+            PillButton(stringResource(R.string.party_code_share), {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                runCatching { ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }, Modifier.weight(1f), icon = Icons.Rounded.Share)
+        }
+    } else {
+        Text(stringResource(if (serviceUp) R.string.party_code_none else R.string.party_starting), style = MaterialTheme.typography.bodyMedium, color = Nana.Muted)
+        Spacer(Modifier.height(8.dp))
+        PillButton(stringResource(R.string.party_code_new), a.onNewCode, primary = false)
     }
 }
 
@@ -194,6 +282,10 @@ private fun Host(state: PartyUiState, shareable: List<Track>, a: PartyActions) {
     if (picking) return Picker(shareable, { picking = false }) { a.onShare(it); picking = false }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Title(stringResource(R.string.party_hosting), if (state.phase == PartyPhase.STARTING) stringResource(R.string.party_starting) else state.roomName)
+        val online = state.mode == PartyMode.ONLINE
+        if (online && !state.serviceUp && state.phase != PartyPhase.STARTING) Text(stringResource(R.string.party_service_down), style = MaterialTheme.typography.bodySmall, color = Nana.Accent,
+            modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        if (online && state.phase != PartyPhase.STARTING) InviteBlock(state.invite, state.serviceUp, a)
         if (state.port > 0) {
             Spacer(Modifier.height(10.dp))
             state.addresses.forEach { ip ->
@@ -229,7 +321,7 @@ private fun Host(state: PartyUiState, shareable: List<Track>, a: PartyActions) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                         Text(r.name, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.party_request_code, ltr(r.code)), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+                        Text(r.code?.let { stringResource(R.string.party_request_code, ltr(it)) } ?: stringResource(R.string.party_request_online), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -240,21 +332,24 @@ private fun Host(state: PartyUiState, shareable: List<Track>, a: PartyActions) {
         }
         Section(stringResource(R.string.party_people, state.members.size + 1))
         PersonRow(stringResource(R.string.party_you_host), host = true, onRemove = null)
-        state.members.forEach { m -> PersonRow(m.name, host = false, onRemove = { a.onRemove(m.id) }) }
+        state.members.forEach { m -> PersonRow(m.name, host = false, connecting = online && !m.connected, onRemove = { a.onRemove(m.id) }) }
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.party_privacy), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
-        Text(stringResource(R.string.party_isolation_hint), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, modifier = Modifier.padding(top = 4.dp))
+        if (!online) Text(stringResource(R.string.party_isolation_hint), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(14.dp))
         PillButton(stringResource(R.string.party_end), a.onEnd, Modifier.fillMaxWidth(), primary = false, icon = Icons.Rounded.Close)
     }
 }
 
 @Composable
-private fun PersonRow(name: String, host: Boolean, onRemove: (() -> Unit)?) {
+private fun PersonRow(name: String, host: Boolean, connecting: Boolean = false, onRemove: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Initials(name, host)
         Spacer(Modifier.width(12.dp))
-        Text(name, style = MaterialTheme.typography.bodyLarge, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (connecting) Text(stringResource(R.string.party_person_connecting), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
+        }
         if (onRemove != null) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.PersonRemove, stringResource(R.string.party_remove) + " " + name, tint = Nana.Muted)
         }
@@ -306,8 +401,12 @@ private fun Guest(state: PartyUiState, a: PartyActions) {
     Title(stringResource(R.string.party_title), state.addresses.firstOrNull()?.let { "$it:${state.port}" })
     Spacer(Modifier.height(14.dp))
     when (state.phase) {
-        PartyPhase.CONNECTING -> Status(stringResource(R.string.party_connecting))
-        PartyPhase.AWAITING_APPROVAL -> {
+        PartyPhase.CONNECTING -> Status(stringResource(if (state.hostName.isBlank()) R.string.party_connecting else R.string.party_connecting_host))
+        PartyPhase.AWAITING_APPROVAL -> if (state.mode == PartyMode.ONLINE) {
+            Status(stringResource(R.string.party_waiting_host, state.hostName.ifBlank { stringResource(R.string.party_host_badge) }))
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.party_waiting_host_hint), style = MaterialTheme.typography.bodyMedium, color = Nana.Muted)
+        } else {
             Status(stringResource(R.string.party_waiting_approval))
             Spacer(Modifier.height(10.dp))
             Text(state.code ?: "", style = MaterialTheme.typography.displaySmall.merge(Tabular).copy(textDirection = TextDirection.Ltr), color = Nana.Text,
@@ -327,6 +426,7 @@ private fun Guest(state: PartyUiState, a: PartyActions) {
             }
             Status(status, accent = state.phase == PartyPhase.IN_SYNC)
             state.rttMs?.let { Text(stringResource(R.string.party_rtt, it.toInt()), style = MaterialTheme.typography.bodySmall, color = Nana.Muted) }
+            state.relayed?.let { Text(stringResource(if (it) R.string.party_route_relay else R.string.party_route_direct), style = MaterialTheme.typography.bodySmall, color = Nana.Muted) }
             state.item?.let { item ->
                 Section(stringResource(R.string.party_shared_song))
                 Text(item.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -361,13 +461,25 @@ private fun Ended(state: PartyUiState, a: PartyActions) {
         PartyEndReason.REMOVED -> R.string.party_end_removed
         PartyEndReason.FULL -> R.string.party_end_full
         PartyEndReason.BUSY -> R.string.party_end_busy
-        PartyEndReason.HOST_LOST -> R.string.party_end_host_lost
+        PartyEndReason.HOST_LOST -> if (state.mode == PartyMode.ONLINE) R.string.party_end_host_lost_online else R.string.party_end_host_lost
         PartyEndReason.UNREACHABLE -> R.string.party_end_unreachable
         PartyEndReason.IDENTITY -> R.string.party_end_identity
         PartyEndReason.VERSION -> R.string.party_end_version
         PartyEndReason.PLAYER_GONE -> R.string.party_end_player
         PartyEndReason.NO_NETWORK -> R.string.party_end_no_network
         PartyEndReason.ERROR -> R.string.party_end_error
+        PartyEndReason.SIGN_IN -> R.string.party_end_signin
+        PartyEndReason.BAD_CODE -> R.string.party_end_code
+        PartyEndReason.SLOW_DOWN -> R.string.party_end_slow
+        PartyEndReason.NO_INTERNET -> R.string.party_end_no_internet
+        PartyEndReason.ONLINE_OFF -> R.string.party_end_online_off
+        PartyEndReason.NOT_INVITED -> R.string.party_end_not_invited
+        PartyEndReason.NO_ANSWER -> R.string.party_end_no_answer
+        PartyEndReason.TIME_UP -> R.string.party_end_time
+        PartyEndReason.OTHER_DEVICE -> R.string.party_end_other
+        PartyEndReason.NO_ROUTE -> R.string.party_end_no_route
+        PartyEndReason.NOT_MEMBER -> R.string.party_end_not_member
+        PartyEndReason.UNSUPPORTED -> R.string.party_end_unsupported
         else -> R.string.party_end_left
     }
     Text(stringResource(msg), style = MaterialTheme.typography.bodyLarge, color = Nana.Text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

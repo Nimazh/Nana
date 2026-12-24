@@ -52,7 +52,7 @@ class PartyMedia3Test {
         val welcome = java.util.concurrent.LinkedBlockingQueue<MediaLink>()
         LocalPartyGuest("127.0.0.1", host.port, identity.fingerprint, "Guest", null, object : LocalPartyGuest.Listener {
             override fun onVerificationCode(code: String) {}
-            override fun onWelcome(link: MediaLink) { welcome.put(link) }
+            override fun onWelcome(link: PartyMediaOpener) { welcome.put(link as MediaLink) }
             override fun onState(state: RoomState) {}
             override fun onMembers(members: List<Member>) {}
             override fun onClockSample() {}

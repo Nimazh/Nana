@@ -26,7 +26,7 @@ fun interface PartyMediaSource {
     fun open(itemId: String, generation: Int): MediaReader?
 }
 
-data class JoinRequest(val guestId: String, val name: String, val avatar: String?, val code: String)
+data class JoinRequest(val guestId: String, val name: String, val avatar: String?, /** Local: the code both phones show. Online: null, the host decides by name. */ val code: String?)
 
 /**
  * Local Party host: one TLS server socket on the LAN. The first line on a connection decides its kind: a control
@@ -41,12 +41,8 @@ class LocalPartyHost(
     private val clock: () -> Long,
     /** Only LAN interfaces by default; tests pass loopback. */
     private val acceptFilter: (Socket) -> Boolean = { LanAddresses.isLanSocket(it) },
-) {
-    interface Listener {
-        fun onJoinRequests(requests: List<JoinRequest>)
-        fun onMembers(members: List<Member>)
-        fun onLog(message: String) {}
-    }
+) : PartyHostTransport {
+    interface Listener : PartyHostListener
 
     private inner class Guest(val id: String, val name: String, val avatar: String?, val code: String) {
         @Volatile var token: String? = null
@@ -177,7 +173,7 @@ class LocalPartyHost(
         publishMembers()
     }
 
-    fun approve(guestId: String) {
+    override fun approve(guestId: String) {
         val g = guests[guestId] ?: return
         if (g.removed || g.token != null) return
         if (guests.values.count { it.token != null && !it.removed } >= PartyProtocol.MAX_GUESTS) { deny(guestId); return }
@@ -188,7 +184,7 @@ class LocalPartyHost(
         publishRequests()
     }
 
-    fun deny(guestId: String) {
+    override fun deny(guestId: String) {
         val g = guests.remove(guestId) ?: return
         g.removed = true
         g.control?.finish(PartyProtocol.msg(PartyProtocol.DENIED) { put("reason", "host") })
@@ -196,7 +192,7 @@ class LocalPartyHost(
     }
 
     /** Revokes the guest's token and closes its control and media connections immediately. */
-    fun remove(guestId: String) {
+    override fun remove(guestId: String) {
         val g = guests[guestId] ?: return
         g.control?.finish(PartyProtocol.msg(PartyProtocol.REMOVED))
         forget(g)
@@ -211,19 +207,19 @@ class LocalPartyHost(
         publishMembers(); publishRequests()
     }
 
-    fun broadcast(state: RoomState) {
+    override fun broadcast(state: RoomState) {
         lastState = state
         val m = state.toJson()
         guests.values.forEach { g -> if (g.token != null && !g.removed) g.control?.send(m) }
     }
 
     /** Approved guests that resumed within the window stay; silent ones are dropped. */
-    fun expireSilent(maxSilenceMs: Long = 45_000) {
+    override fun expireSilent(maxSilenceMs: Long) {
         val now = clock()
         guests.values.filter { it.token != null && it.control == null && now - it.lastSeen > maxSilenceMs }.forEach(::forget)
     }
 
-    fun stop() {
+    override fun stop() {
         running = false
         val end = PartyProtocol.msg(PartyProtocol.END)
         guests.values.forEach { g -> g.control?.finish(end); g.mediaSockets.forEach { runCatching { it.close() } } }
