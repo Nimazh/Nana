@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,14 +38,15 @@ class PartyScreenshotTest {
         Track("ms:2", "content://media/2", "شب", "سارا", "Night", "k2", 188_000, TrackSource.DEVICE, 0, null, fileName = "b.m4a"),
     )
 
-    private fun shot(name: String, rtl: Boolean = false, state: PartyUiState) {
+    private fun shot(name: String, rtl: Boolean = false, state: PartyUiState, access: app.Nana.ui.screens.OnlineAccess = app.Nana.ui.screens.OnlineAccess.READY, online: Boolean = false, then: () -> Unit = {}) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 NanaTheme(NanaPalette.Default) {
-                    Box(Modifier.fillMaxSize().background(Nana.Sheet).padding(top = 24.dp)) { PartyContent(state, "Nima", tracks, PartyActions()) }
+                    Box(Modifier.fillMaxSize().background(Nana.Sheet).padding(top = 24.dp)) { PartyContent(state, "Nima", tracks, PartyActions(), online = access, startOnline = online) }
                 }
             }
         }
+        then()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/party_$name.png")
     }
 
@@ -65,4 +67,27 @@ class PartyScreenshotTest {
     @Test fun p07_landingRtlPersian() = shot("07_landing_fa_rtl", rtl = true, state = PartyUiState())
     @Config(qualifiers = "fa-w390dp-h844dp-xxhdpi")
     @Test fun p08_guestRtlPersian() = shot("08_guest_fa_rtl", rtl = true, state = guest)
+
+    private val onlineHost get() = PartyUiState(PartyRole.HOST, PartyPhase.HOSTING, roomName = "Nima", item = item, mode = PartyMode.ONLINE,
+        invite = PartyInvite("K7MP2QXA", android.os.SystemClock.elapsedRealtime() + 9 * 60_000), requests = listOf(JoinRequest("g2", "سارا", null, null)),
+        members = listOf(Member("g1", "Ali", null, false), Member("g3", "Mina", null, false, connected = false)))
+    private val onlineGuest = guest.copy(mode = PartyMode.ONLINE, addresses = emptyList(), port = 0, hostName = "Nima", relayed = true, rttMs = 84, syncErrorMs = -12)
+    private fun tap(text: String) { compose.onNode(androidx.compose.ui.test.hasText(text)).performClick(); compose.waitForIdle() }
+
+    @Test fun p20_onlineLanding() = shot("20_online_landing", state = PartyUiState(), online = true)
+    @Test fun p21_onlineSignedOut() = shot("21_online_signed_out", state = PartyUiState(), online = true, access = app.Nana.ui.screens.OnlineAccess.SIGNED_OUT)
+    @Test fun p22_onlineHost() = shot("22_online_host", state = onlineHost)
+    @Test fun p23_onlineJoin() = shot("23_online_join", state = PartyUiState(), online = true) { tap("Join a party") }
+    @Test fun p24_onlineWaiting() = shot("24_online_waiting", state = PartyUiState(PartyRole.GUEST, PartyPhase.AWAITING_APPROVAL, mode = PartyMode.ONLINE, hostName = "Nima"))
+    @Test fun p25_onlineGuest() = shot("25_online_guest", state = onlineGuest)
+    @Config(qualifiers = "fa-w390dp-h844dp-xxhdpi")
+    @Test fun p26_onlineLandingFa() = shot("26_online_landing_fa", rtl = true, state = PartyUiState(), online = true)
+    @Config(qualifiers = "fa-w390dp-h844dp-xxhdpi")
+    @Test fun p27_onlineHostFa() = shot("27_online_host_fa", rtl = true, state = onlineHost)
+    @Config(qualifiers = "fa-w390dp-h844dp-xxhdpi")
+    @Test fun p28_onlineGuestFa() = shot("28_online_guest_fa", rtl = true, state = onlineGuest)
+    @Config(qualifiers = "fa-w390dp-h844dp-xxhdpi")
+    @Test fun p29_onlineJoinFa() = shot("29_online_join_fa", rtl = true, state = PartyUiState(), online = true) { tap("پیوستن به پارتی") }
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun p30_onlineHostNarrow() = shot("30_online_host_narrow", state = onlineHost)
 }

@@ -30,7 +30,7 @@ object LocalService {
     lateinit var base: String; private set
     private val process: Process? by lazy {
         dir?.let {
-            val p = ProcessBuilder("node", "integration/serve.mjs").directory(File(it)).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            val p = ProcessBuilder("node", "integration/serve.mjs").directory(File(it)).redirectError(File("/tmp/party-service.log")).start()
             val o = JSONObject(p.inputStream.bufferedReader().readLine() ?: error("service did not start"))
             base = o.getString("base"); control = o.getString("control")
             Runtime.getRuntime().addShutdownHook(Thread { p.destroy() })
@@ -65,7 +65,7 @@ class PhoneNet(val uid: String) {
  * An in-memory stand-in for WebRTC. Two endpoints connect only after offer, answer and at least one candidate each way
  * have really travelled through the signaling service, like the real thing. A cut stalls traffic without losing it.
  */
-class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_000) {
+class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_000, private val clock: () -> Long = testClock) {
     private val ids = AtomicInteger()
     private val byId = java.util.concurrent.ConcurrentHashMap<Int, End>()
     val created = CopyOnWriteArrayList<List<IceServerInfo>>()
@@ -77,7 +77,8 @@ class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_
 
     /** The path between the phones breaks: both sides notice, and only an ICE restart after [heal] brings it back. */
     fun cut(failAfterMs: Long = 300) { cut = true; ends { it.on(PeerState.DISCONNECTED); later(failAfterMs) { if (cut) it.on(PeerState.FAILED) } } }
-    fun heal() { cut = false }
+    /** ICE keeps checking after a restart, so one negotiated during the outage succeeds once a path exists. */
+    fun heal() { cut = false; ends { if (it.restartPending) { it.restartPending = false; it.on(PeerState.CONNECTED) } } }
     private fun ends(f: (End) -> Unit) = byId.values.filter { it.connected && !it.closed }.forEach(f)
 
     inner class End(val id: Int, private val l: PeerListener) : PeerEndpoint {
@@ -87,6 +88,7 @@ class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_
         private var local = false; private var remote = false; private var ice = 0; private var round = 0
         val control = Chan("control"); val media = Chan("media")
         val restarts = AtomicInteger()
+        @Volatile var restartPending = false
         fun on(s: PeerState) { if (!closed) l.onState(s) }
 
         inner class Chan(private val name: String) : PeerChannel {
@@ -107,7 +109,7 @@ class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_
                 }
                 return true
             }
-            override fun send(text: String) = out(text.length) { c -> val t = text; later(latencyMs) { c.inbox.text(t, testClock()) } }.also { if (name == "media") Unit }
+            override fun send(text: String) = out(text.length) { it.inbox.text(text, clock()) }
             override fun send(bytes: ByteArray): Boolean { require(bytes.size <= 16 * 1024); return out(bytes.size) { it.inbox.binary(bytes) } }
             override fun close() = this@End.close()
         }
@@ -121,7 +123,7 @@ class FakeNet(private val latencyMs: Long = 5, private val bytesPerMs: Long = 2_
         override fun addIce(ice: IceInfo) { this.ice++; check() }
         override fun setIceServers(servers: List<IceServerInfo>) {}
         /** A completed restart negotiation finds the new path if there is one. */
-        private fun recover() { if (connected && !cut) later(latencyMs) { on(PeerState.CONNECTED) } }
+        private fun recover() { if (connected) { if (cut) restartPending = true else later(latencyMs) { on(PeerState.CONNECTED) } } }
         private fun ready() = local && remote && ice > 0 && !closed
         private fun check() {
             val p = peer ?: return
@@ -147,7 +149,8 @@ class HostLog : OnlinePartyHost.Listener {
     @Volatile var requests: List<JoinRequest> = emptyList(); @Volatile var members: List<Member> = emptyList(); @Volatile var service = false
     val log = CopyOnWriteArrayList<String>()
     override fun onOpen() { open.put(Unit) }
-    override fun onInvite(code: String?, expiresInMs: Long) { if (code != null && codes.lastOrNull() != code) codes.put(code) }
+    override fun onInvite(code: String?, expiresInMs: Long) { if (code != null && code != lastCode) { lastCode = code; codes.put(code) } }
+    private var lastCode: String? = null
     override fun onSignalingChanged(up: Boolean) { service = up }
     override fun onClosed(reason: String) { closed.put(reason) }
     override fun onJoinRequests(requests: List<JoinRequest>) { this.requests = requests }
