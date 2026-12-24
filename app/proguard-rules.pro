@@ -12,4 +12,6 @@
 
 # WebRTC's native code looks up these classes and methods by name; the library ships no rules of its own.
 -keep class org.webrtc.** { *; }
+# Called from JNI_OnLoad (org.jni_zero.JniInit). Without it the app aborts when the first online party starts.
+-keep class org.jni_zero.** { *; }
 -dontwarn org.webrtc.**
