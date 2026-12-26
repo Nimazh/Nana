@@ -2,6 +2,10 @@
 
 Nana is a native Android music player built with Kotlin, Jetpack Compose, Media3, Room and DataStore. Playback and personal profiles work offline. Google sign-in is optional; see [setup](docs/FIREBASE_SETUP.md).
 
+## 0.12.0: Liquid Glass player motion
+
+The mini-player opens into Now Playing as one object that follows the finger, made of glass that bends light on Android 13 and later. See [glass route, motion values, measurements and limits](docs/LIQUID_GLASS_0.12.0.md). Local Party (0.10.0) and Online Party (0.11.0) are included.
+
 ## 0.9.2: Optional Sign in with Google
 
 The Android ID remains `app.Nana` (case-sensitive). Install over 0.9.1 using the same signing certificate. To sign in, open **Settings > Profile > Sign in with Google**, or tap the Home avatar. Music playback is still available without signing in. Sign-in does not upload or synchronize the music library.
