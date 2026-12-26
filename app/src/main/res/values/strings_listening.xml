@@ -3,7 +3,6 @@
 <resources>
     <string name="la_title">Listening Activity</string>
     <string name="la_today">Listening today</string>
-    <string name="la_on_day">Listening on %1$s</string>
     <string name="la_goal_share">%1$d%% of your %2$s goal</string>
     <string name="la_goal_left">%1$s remaining</string>
     <string name="la_goal_over">%1$s past your goal</string>
@@ -36,7 +35,6 @@
     <string name="la_vs_month">last month by this point</string>
     <string name="la_vs_year">last year by this point</string>
     <string name="la_vs_before">the period before</string>
-    <string name="la_total">Total</string>
     <string name="la_average">Daily average</string>
     <string name="la_sessions">Sessions</string>
     <string name="la_songs">Songs</string>
@@ -61,7 +59,6 @@
     <string name="la_genres_note">From the files\' own tags; %1$d%% of this time has one.</string>
     <string name="la_show_all">Show all</string>
     <string name="la_show_less">Show less</string>
-    <string name="la_share_of">%1$d%% of listening</string>
     <string name="la_top_track_is">Most: %1$s</string>
     <string name="la_up">Up %1$d</string>
     <string name="la_down">Down %1$d</string>
@@ -83,7 +80,6 @@
     <string name="la_by_codec">Codec</string>
     <string name="la_by_output">Output</string>
     <string name="la_by_rate">Sample rate</string>
-    <string name="la_output_top">Mostly through: %1$s</string>
     <string name="la_records">Personal records</string>
     <string name="la_streak">Current streak</string>
     <string name="la_streak_best">Longest streak</string>
@@ -197,7 +193,6 @@
     <string name="aq_pitch">Pitch</string>
     <string name="aq_silence">Skip silence</string>
     <string name="aq_fades">Fades</string>
-    <string name="aq_off">Off</string>
     <string name="aq_on">On</string>
     <string name="aq_none">Nothing changes the signal</string>
     <string name="aq_pcm16">16-bit PCM</string>

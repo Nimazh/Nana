@@ -102,7 +102,8 @@ object ReportPicture {
 @Composable
 fun ShareSheet(ui: ListeningUi, artOf: (String) -> Art?, onDismiss: () -> Unit) = NanaSheet(onDismiss) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope(); var story by remember { mutableStateOf(true) }; val accent = Nana.Accent; val color = remember(accent) { android.graphics.Color.argb(255, (accent.red * 255).roundToInt(), (accent.green * 255).roundToInt(), (accent.blue * 255).roundToInt()) }
-    val shot = remember { ui }; val picture by produceState<Bitmap?>(null, story) { value = withContext(Dispatchers.Default) { ReportPicture.draw(ctx, shot, story, ReportPicture.covers(ctx, shot.report.topTracks.take(5).map { it.trackId }, artOf), color) } }
+    val shot = remember { ui }; var picture by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(story) { picture = withContext(Dispatchers.Default) { ReportPicture.draw(ctx, shot, story, ReportPicture.covers(ctx, shot.report.topTracks.take(5).map { it.trackId }, artOf), color) } }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.la_share), style = MaterialTheme.typography.titleLarge, color = Nana.Text, modifier = Modifier.fillMaxWidth().semantics { heading() }); Spacer(Modifier.height(12.dp))
         Row(Modifier.background(Nana.Raised2, CircleShape).padding(3.dp)) { listOf(true to R.string.la_share_story, false to R.string.la_share_square).forEach { (v, n) -> val on = v == story; Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (on) Nana.Accent else androidx.compose.ui.graphics.Color.Transparent).selectable(on, role = Role.Tab) { story = v }.padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Text(stringResource(n), style = MaterialTheme.typography.labelLarge, color = if (on) Nana.OnAccent else Nana.Text) } } }

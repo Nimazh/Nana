@@ -87,6 +87,7 @@ private fun Stage(title: String, last: Boolean = false, content: @Composable Col
     Column(Modifier.fillMaxWidth().drawBehind { val x = if (rtl) size.width - 5.dp.toPx() else 5.dp.toPx(); if (!last) drawLine(rail, Offset(x, 18.dp.toPx()), Offset(x, size.height + 4.dp.toPx()), 1.5.dp.toPx(), alpha = 0.22f); drawCircle(dot, 4.dp.toPx(), Offset(x, 10.dp.toPx())) }.padding(start = 24.dp, bottom = 20.dp)) { Text(title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, modifier = Modifier.semantics { heading() }); Spacer(Modifier.height(4.dp)); content() } }
 
 @Composable private fun channels(n: Int) = when (n) { 0 -> ""; 1 -> stringResource(R.string.aq_mono); 2 -> stringResource(R.string.aq_stereo); 6 -> "5.1"; 8 -> "7.1"; else -> stringResource(R.string.aq_n_channels, n) }
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 @Composable private fun pcmName(encoding: Int) = when (encoding) { C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> stringResource(R.string.aq_pcm16); C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> stringResource(R.string.aq_pcm24); C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN -> stringResource(R.string.aq_pcm32); C.ENCODING_PCM_FLOAT -> stringResource(R.string.aq_float); else -> "" }
 @Composable fun routeName(k: RouteKind) = stringResource(when (k) { RouteKind.SPEAKER -> R.string.aq_r_speaker; RouteKind.WIRED -> R.string.aq_r_wired; RouteKind.USB -> R.string.aq_r_usb; RouteKind.BLUETOOTH -> R.string.aq_r_bluetooth; RouteKind.HDMI -> R.string.aq_r_hdmi; RouteKind.OTHER -> R.string.aq_r_other; RouteKind.UNKNOWN -> R.string.aq_r_unknown })
 @Composable fun bitPerfectName(b: BitPerfect) = stringResource(when (b) { BitPerfect.OFF -> R.string.aq_bp_off; BitPerfect.UNSUPPORTED -> R.string.aq_bp_unsupported; BitPerfect.AVAILABLE -> R.string.aq_bp_available; BitPerfect.REQUESTED -> R.string.aq_bp_requested; BitPerfect.ACTIVE -> R.string.aq_bp_active; BitPerfect.FALLBACK -> R.string.aq_bp_fallback; BitPerfect.UNVERIFIED -> R.string.aq_bp_unverified })
@@ -100,6 +101,7 @@ private fun times(v: Float) = String.format(java.util.Locale.ROOT, "%.2f×", v)
  * The way of the sound from file to device. [path] is null for a song that isn't playing: then only the file is described.
  * Every line is something that was read or reported; what Android doesn't say is named as unknown.
  */
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 @Composable
 fun AudioPathContent(track: Track?, info: AudioInfo?, path: AudioPathState?, onSettings: (() -> Unit)? = null) {
     val live = path?.out != null

@@ -3,7 +3,6 @@
 <resources>
     <string name="la_title">فعالیت شنیداری</string>
     <string name="la_today">شنیده‌شده امروز</string>
-    <string name="la_on_day">شنیده‌شده در %1$s</string>
     <string name="la_goal_share">%1$d٪ از هدف %2$s</string>
     <string name="la_goal_left">%1$s مانده</string>
     <string name="la_goal_over">%1$s بیشتر از هدف</string>
@@ -36,7 +35,6 @@
     <string name="la_vs_month">ماه قبل تا همین‌جا</string>
     <string name="la_vs_year">سال قبل تا همین‌جا</string>
     <string name="la_vs_before">بازهٔ قبل از آن</string>
-    <string name="la_total">مجموع</string>
     <string name="la_average">میانگین روزانه</string>
     <string name="la_sessions">نشست‌ها</string>
     <string name="la_songs">آهنگ‌ها</string>
@@ -61,7 +59,6 @@
     <string name="la_genres_note">از برچسب خود فایل‌ها؛ %1$d٪ از این زمان سبک مشخص دارد.</string>
     <string name="la_show_all">نمایش همه</string>
     <string name="la_show_less">نمایش کمتر</string>
-    <string name="la_share_of">%1$d٪ از زمان شنیدن</string>
     <string name="la_top_track_is">بیشترین: %1$s</string>
     <string name="la_up">%1$d پله بالاتر</string>
     <string name="la_down">%1$d پله پایین‌تر</string>
@@ -83,7 +80,6 @@
     <string name="la_by_codec">کدک</string>
     <string name="la_by_output">خروجی</string>
     <string name="la_by_rate">نرخ نمونه</string>
-    <string name="la_output_top">بیشتر از: %1$s</string>
     <string name="la_records">رکوردهای شخصی</string>
     <string name="la_streak">رکورد پیوستهٔ فعلی</string>
     <string name="la_streak_best">طولانی‌ترین رکورد پیوسته</string>
@@ -197,7 +193,6 @@
     <string name="aq_pitch">زیروبمی</string>
     <string name="aq_silence">رد کردن سکوت</string>
     <string name="aq_fades">محو شدن صدا</string>
-    <string name="aq_off">خاموش</string>
     <string name="aq_on">روشن</string>
     <string name="aq_none">چیزی سیگنال را تغییر نمی‌دهد</string>
     <string name="aq_pcm16">‏PCM ۱۶ بیتی</string>
