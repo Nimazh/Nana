@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -76,10 +77,11 @@ class TracksActions(
  * blocks input. Play statistics only matter (and only trigger a re-sort) for the two play-count sorts.
  */
 @Composable
-fun rememberSortedTracks(tracks: List<Track>, sort: TrackSort, ascending: Boolean, stats: Map<String, PlayStat>): SortedTracks? {
+fun rememberSortedTracks(tracks: List<Track>, sort: TrackSort, ascending: Boolean, stats: Map<String, PlayStat>, audio: Map<String, app.Nana.audio.AudioInfo> = emptyMap(), filter: app.Nana.audio.AudioFilter = app.Nana.audio.AudioFilter()): SortedTracks? {
     val relevantStats = if (sort == TrackSort.MOST_PLAYED || sort == TrackSort.RECENTLY_PLAYED) stats else emptyMap()
-    val result = produceState<SortedTracks?>(null, tracks, sort, ascending, relevantStats) {
-        value = withContext(Dispatchers.Default) { sortTracksBy(tracks, sort, ascending, relevantStats) }
+    val relevantAudio = if (sort.technical || filter.active) audio else emptyMap()
+    val result = produceState<SortedTracks?>(null, tracks, sort, ascending, relevantStats, relevantAudio, filter) {
+        value = withContext(Dispatchers.Default) { sortTracksBy(if (filter.active) tracks.filter { filter.matches(relevantAudio[it.id]) } else tracks, sort, ascending, relevantStats, relevantAudio) }
     }
     return result.value
 }
@@ -98,12 +100,18 @@ fun TracksScreen(
     /** For screenshots: start with these songs selected, or with the fast-scroller bubble shown at this fraction. */
     initialSelection: Set<String> = emptySet(),
     previewScrollerAt: Float? = null,
+    audio: Map<String, app.Nana.audio.AudioInfo> = emptyMap(),
+    filter: app.Nana.audio.AudioFilter = app.Nana.audio.AudioFilter(),
+    onFilter: ((app.Nana.audio.AudioFilter) -> Unit)? = null,
+    badges: Boolean = false,
+    onFilterOpened: () -> Unit = {},
 ) {
     app.Nana.perf.TraceRecompose("Tracks.body")
     val base = library.browseTracks
-    val sorted = rememberSortedTracks(base, sort, ascending, library.stats)
+    val sorted = rememberSortedTracks(base, sort, ascending, library.stats, audio, filter)
     var selected by remember { mutableStateOf(initialSelection) }
     var sortOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     BackHandler(enabled = selecting) { selected = emptySet() }
     val list = sorted?.tracks.orEmpty()
@@ -119,7 +127,10 @@ fun TracksScreen(
             onPlaylist = { actions.onAddToPlaylist(pick()); selected = emptySet() },
             onLike = { actions.onLike(pick()); selected = emptySet() },
         ) else CenteredTopBar(stringResource(R.string.nav_tracks), Modifier.statusBarsPadding()) {
-            CircleIconButton(Icons.Rounded.SwapVert, stringResource(R.string.cd_sort_tracks, stringResource(sortLabel(sort))), { sortOpen = true })
+            Row {
+                if (onFilter != null) CircleIconButton(Icons.Rounded.FilterList, stringResource(R.string.aq_filter), { filterOpen = true; onFilterOpened() }, tint = if (filter.active) Nana.Accent else Nana.Text)
+                CircleIconButton(Icons.Rounded.SwapVert, stringResource(R.string.cd_sort_tracks, stringResource(sortLabel(sort))), { sortOpen = true })
+            }
         }
         when {
             !library.loaded -> Unit
@@ -127,9 +138,10 @@ fun TracksScreen(
                 stringResource(R.string.tracks_hidden_body, library.hiddenCount), primary = stringResource(R.string.tracks_hidden_action) to actions.onOpenLibrarySettings)
             base.isEmpty() -> LibraryAccessState(access, library, LibraryActions(onGrant = actions.onGrant, onImport = actions.onImport, onOpenAppSettings = actions.onOpenAppSettings))
             else -> {
-                TracksHeader(base.size, sorted?.totalDurationMs ?: base.sumOf { it.durationMs }, library.browsingDemo,
+                TracksHeader(if (filter.active) list.size else base.size, sorted?.totalDurationMs ?: base.sumOf { it.durationMs }, library.browsingDemo,
                     onPlay = { if (list.isNotEmpty()) actions.onPlayList(list, 0) }, onShuffle = { if (list.isNotEmpty()) actions.onShuffle(list) })
-                Box(Modifier.fillMaxSize()) {
+                if (filter.active && sorted != null && list.isEmpty()) StateMessage(Icons.Rounded.FilterList, stringResource(R.string.aq_filter_none), stringResource(R.string.aq_filter_note), primary = stringResource(R.string.aq_filter_clear) to { onFilter?.invoke(app.Nana.audio.AudioFilter()) })
+                else Box(Modifier.fillMaxSize()) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
                         itemsIndexed(list, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { i, t ->
@@ -148,6 +160,10 @@ fun TracksScreen(
                             ) {
                                 if (selecting) Icon(if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
                                     tint = if (isSelected) Nana.Accent else Nana.Muted, modifier = Modifier.padding(end = 10.dp).size(22.dp))
+                                else if (badges) Column(Modifier.padding(end = 12.dp), horizontalAlignment = Alignment.End) {
+                                    Text(formatTime(t.durationMs), style = MaterialTheme.typography.labelMedium.merge(Tabular), color = Nana.Muted)
+                                    app.Nana.ui.audio.FormatTag(audio[t.id])
+                                }
                                 else Text(formatTime(t.durationMs), style = MaterialTheme.typography.labelMedium.merge(Tabular), color = Nana.Muted,
                                     modifier = Modifier.padding(end = 12.dp))
                             }
@@ -160,6 +176,7 @@ fun TracksScreen(
         }
     }
     if (sortOpen) SortSheet(sort, ascending, { s, a -> actions.onSort(s, a) }, { sortOpen = false })
+    if (filterOpen && onFilter != null) NanaSheet({ filterOpen = false }) { app.Nana.ui.audio.AudioFilterContent(filter, remember(audio, base) { base.mapNotNull { audio[it.id] } }, remember(audio, base, filter) { base.count { filter.matches(audio[it.id]) } }, onFilter) { filterOpen = false } }
 }
 
 /** Row callbacks that read the latest list, player and selection at click time. One instance per screen. */
@@ -219,6 +236,7 @@ fun sortLabel(s: TrackSort) = when (s) {
     TrackSort.DATE_ADDED -> R.string.sort_date_added; TrackSort.DATE_MODIFIED -> R.string.sort_date_modified
     TrackSort.DURATION -> R.string.sort_duration_label; TrackSort.YEAR -> R.string.sort_year; TrackSort.TRACK_NUMBER -> R.string.sort_track_number
     TrackSort.MOST_PLAYED -> R.string.sort_most_played; TrackSort.RECENTLY_PLAYED -> R.string.sort_recently_played; TrackSort.FILE_NAME -> R.string.sort_file_name
+    TrackSort.SAMPLE_RATE -> R.string.sort_sample_rate; TrackSort.BIT_DEPTH -> R.string.sort_bit_depth; TrackSort.BITRATE -> R.string.sort_bitrate; TrackSort.FILE_SIZE -> R.string.sort_file_size
 }
 
 private fun directionLabels(s: TrackSort): Pair<Int, Int> = when (s) {
@@ -227,6 +245,7 @@ private fun directionLabels(s: TrackSort): Pair<Int, Int> = when (s) {
     TrackSort.DURATION -> R.string.dir_shortest to R.string.dir_longest
     TrackSort.TRACK_NUMBER -> R.string.dir_first to R.string.dir_last
     TrackSort.MOST_PLAYED -> R.string.dir_fewest to R.string.dir_most
+    TrackSort.SAMPLE_RATE, TrackSort.BIT_DEPTH, TrackSort.BITRATE, TrackSort.FILE_SIZE -> R.string.dir_lowest to R.string.dir_highest
 }
 
 /** Ascending means the first label of [directionLabels]. For recency sorts "newest first" is descending. */
@@ -248,7 +267,7 @@ private fun SortSheet(sort: TrackSort, ascending: Boolean, onSort: (TrackSort, B
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.selectableGroup()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState()).selectableGroup()) {
                 TrackSort.entries.forEach { s ->
                     val on = s == sort
                     Row(

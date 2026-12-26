@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -45,7 +46,7 @@ fun SettingsDetail(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val title = stringResource(when (page) {
-        SettingsPage.PLAYBACK -> R.string.settings_playback; SettingsPage.SOUND -> R.string.settings_sound
+        SettingsPage.PLAYBACK -> R.string.settings_playback; SettingsPage.AUDIO -> R.string.aq_title; SettingsPage.LISTENING -> R.string.la_title; SettingsPage.SOUND -> R.string.settings_sound
         SettingsPage.LIBRARY -> R.string.settings_library_page; SettingsPage.LYRICS -> R.string.settings_lyrics
         SettingsPage.APPEARANCE -> R.string.settings_appearance; SettingsPage.NOTIFICATION -> R.string.settings_notification
         SettingsPage.WIDGETS -> R.string.settings_widgets
@@ -56,6 +57,8 @@ fun SettingsDetail(
         item { CenteredTopBar(title, Modifier.statusBarsPadding(), onBack = actions.onBack) }
         when (page) {
             SettingsPage.PLAYBACK -> playback(state, actions)
+            SettingsPage.AUDIO -> audio(state, actions)
+            SettingsPage.LISTENING -> listening(state, actions)
             SettingsPage.SOUND -> sound(state, actions)
             SettingsPage.LIBRARY -> library(state, actions)
             SettingsPage.LYRICS -> lyrics(state, actions)
@@ -166,6 +169,54 @@ private fun LazyListScope.sound(s: SettingsState, a: SettingsActions) {
 }
 
 private fun hzLabel(hz: Int) = if (hz >= 1000) String.format(java.util.Locale.ROOT, if (hz % 1000 == 0) "%.0f kHz" else "%.1f kHz", hz / 1000f) else "$hz Hz"
+
+// ---------------- Audio quality ----------------
+
+private fun LazyListScope.audio(s: SettingsState, a: SettingsActions) {
+    val p = s.prefs.audio
+    item { SettingsGroup(stringResource(R.string.aq_mode)) {
+        listOf(Triple(app.Nana.audio.AudioMode.AUTOMATIC, R.string.aq_m_auto, R.string.aq_m_auto_body), Triple(app.Nana.audio.AudioMode.HIGH_FIDELITY, R.string.aq_m_hifi, R.string.aq_m_hifi_body), Triple(app.Nana.audio.AudioMode.PURE, R.string.aq_m_pure, R.string.aq_m_pure_body), Triple(app.Nana.audio.AudioMode.COMPATIBILITY, R.string.aq_m_compat, R.string.aq_m_compat_body)).forEachIndexed { i, (m, name, body) ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().selectable(p.mode == m, role = Role.RadioButton) { if (p.mode != m) a.onAudioMode(m) }.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(stringResource(name), style = MaterialTheme.typography.titleSmall, color = Nana.Text); Text(stringResource(body), style = MaterialTheme.typography.bodySmall, color = Nana.Muted) }
+                RadioButton(p.mode == m, null, colors = RadioButtonDefaults.colors(selectedColor = Nana.Accent, unselectedColor = Nana.Muted), modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+    } }
+    item { SettingsGroup(null) { NavRow(Icons.Rounded.Route, stringResource(R.string.aq_live), stringResource(R.string.aq_live_body), a.onAudioPath) } }
+    item { SettingsGroup(stringResource(R.string.aq_usb), footer = stringResource(R.string.aq_bp_body)) {
+        val state = s.audioPath.bitPerfect
+        SwitchRow(stringResource(R.string.aq_bp_title), if (s.bitPerfectOffered) app.Nana.ui.audio.bitPerfectName(state) else stringResource(R.string.aq_bp_none), p.bitPerfect, a.onBitPerfect, enabled = s.bitPerfectOffered || p.bitPerfect)
+    } }
+    item { SettingsGroup(null, footer = stringResource(R.string.aq_rule)) {
+        SwitchRow(stringResource(R.string.aq_badges), s.audioScan?.let { stringResource(R.string.aq_scan, it.first, it.second) } ?: stringResource(R.string.aq_badges_body), p.badges, { v -> a.onAudio { it.copy(badges = v) } })
+    } }
+}
+
+// ---------------- Listening activity ----------------
+
+private fun LazyListScope.listening(s: SettingsState, a: SettingsActions) {
+    val l = s.prefs.listening
+    item { SettingsGroup(null) { NavRow(Icons.Rounded.DonutLarge, stringResource(R.string.la_open), null, a.onOpenListening) } }
+    item { SettingsGroup(null) {
+        SwitchRow(stringResource(R.string.la_set_record), stringResource(R.string.la_set_record_body), l.record, { v -> a.onListening { it.copy(record = v) } }); RowDivider()
+        SwitchRow(stringResource(R.string.la_set_private), stringResource(R.string.la_set_private_body), l.private, { v -> a.onListening { it.copy(private = v) } }, enabled = l.record)
+    } }
+    item { SettingsGroup(stringResource(R.string.la_goal), footer = stringResource(R.string.la_goal_body)) {
+        val none = stringResource(R.string.la_goal_none); val names = (0..48).map { if (it == 0) none else minutes(it * 5) }
+        SliderRow(stringResource(R.string.la_goal), l.goalMin.toFloat().coerceAtMost(240f), 0f..240f, 47, { names[(it / 5).roundToInt().coerceIn(0, 48)] }, { v -> a.onListening { it.copy(goalMin = (v / 5).roundToInt() * 5) } })
+    } }
+    item { SettingsGroup(stringResource(R.string.la_calendar)) {
+        ChoiceRow(stringResource(R.string.la_set_calendar), null, listOf(CalendarChoice.AUTO to stringResource(R.string.la_cal_auto), CalendarChoice.GREGORIAN to stringResource(R.string.la_cal_greg), CalendarChoice.PERSIAN to stringResource(R.string.la_cal_fa)), l.calendar, { v -> a.onListening { it.copy(calendar = v) } }); RowDivider()
+        ChoiceRow(stringResource(R.string.la_set_week), null, listOf(WeekStart.AUTO to stringResource(R.string.la_cal_auto), WeekStart.SATURDAY to stringResource(R.string.la_sat), WeekStart.SUNDAY to stringResource(R.string.la_sun), WeekStart.MONDAY to stringResource(R.string.la_mon)), l.weekStart, { v -> a.onListening { it.copy(weekStart = v) } })
+    } }
+    item { SettingsGroup(stringResource(R.string.grp_data), footer = stringResource(R.string.la_backup_note)) {
+        ChoiceRow(stringResource(R.string.la_set_keep), null, listOf(0 to stringResource(R.string.la_keep_all), 730 to stringResource(R.string.la_keep_2y), 365 to stringResource(R.string.la_keep_1y), 90 to stringResource(R.string.la_keep_90)), l.keepDays, { v -> if (v != l.keepDays) a.onKeepHistory(v) }); RowDivider()
+        ActionRow(stringResource(R.string.la_set_export), stringResource(R.string.la_set_export_body), a.onExportListening, icon = Icons.Rounded.SaveAlt); RowDivider()
+        ActionRow(stringResource(R.string.la_set_clear), stringResource(R.string.la_set_clear_body), a.onClearListening, destructive = true)
+    } }
+    item { SettingsGroup(stringResource(R.string.la_set_how)) { NoteRow(stringResource(R.string.la_set_how_body)) } }
+}
 
 // ---------------- Library ----------------
 
@@ -464,6 +515,7 @@ private val Licenses = listOf(
     "WebRTC (webrtc-sdk Android build)" to "BSD 3-Clause License · The WebRTC project authors, webrtc-sdk contributors",
     "Guava" to "Apache License 2.0 · Google",
     "Material Icons" to "Apache License 2.0 · Google",
+    "Apple Lossless reference decoder (bitstream; Nana's decoder is its own)" to "Apache License 2.0 · Apple Inc.",
     "Plus Jakarta Sans" to "SIL Open Font License 1.1 · Tokotype",
 )
 

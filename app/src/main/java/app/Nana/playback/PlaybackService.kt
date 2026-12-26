@@ -62,6 +62,10 @@ class PlaybackService : MediaSessionService() {
     private var consecutiveErrors = 0
     private var countedId: String? = null
 
+    /** Everything 0.14.0 adds to playback: listening time and the audio path. */
+    private lateinit var monitor: PlaybackMonitor
+    @get:VisibleForTesting internal val monitorForTest: PlaybackMonitor get() = monitor
+
     @get:VisibleForTesting
     internal val playerForTest: Player get() = player
     /** Widget command tests connect a MediaController to this exact session (the app's single player). */
@@ -71,7 +75,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        val policy = app.Nana.audio.OutputPolicy()
+        player = ExoPlayer.Builder(this, app.Nana.audio.NanaRenderersFactory(this, policy) { f, rounded -> if (::monitor.isInitialized) monitor.onDecoded(f, rounded) })
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
@@ -82,10 +87,12 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(
                 androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
                     app.Nana.party.PartyAwareDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)),
+                    app.Nana.audio.AiffExtractor.Factory,
                 ),
             )
             .build()
         player.addListener(listener)
+        monitor = PlaybackMonitor(this, scope, container, player, policy, { partyActive }, { fading.gain })
         widgets = app.Nana.widget.WidgetUpdater(this, scope, { id -> container.repository.findTracks(listOf(id)).firstOrNull() }, { id -> id in likedIds })
         fading = FadingPlayer(player)
         container.effects.attach(player.audioSessionId)
@@ -116,6 +123,7 @@ class PlaybackService : MediaSessionService() {
                 if (player.isPlaying) save()
             }
         }
+        monitor.start()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -130,6 +138,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         save()
+        monitor.stop()
         container.party.detach(partyBinding)
         widgets.onStopped(player)
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
@@ -226,7 +235,8 @@ class PlaybackService : MediaSessionService() {
         /** ReplayGain tags arrive with the selected tracks of each item. */
         override fun onTracksChanged(tracks: Tracks) {
             gainTags = replayGainTags(tracks)
-            fading.gain = ReplayGain.factor(gainTags, prefs.playback.normalization)
+            fading.gain = ReplayGain.factor(gainTags, active.playback.normalization)
+            monitor.onProcessing(active, fading.gain)
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -256,6 +266,8 @@ class PlaybackService : MediaSessionService() {
 
         /** Unreadable or missing files are skipped so the queue never stalls. */
         override fun onPlayerError(error: PlaybackException) {
+            // The precise output path failed on this phone: go on with 16 bits at the same place instead of skipping the song.
+            if (monitor.recoverFrom(error)) return
             if (partyActive) return // the party coordinator retries or reports; never skip through a party queue
             val title = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: "This track"
             consecutiveErrors++
@@ -326,9 +338,13 @@ class PlaybackService : MediaSessionService() {
 
     // ---- settings ----
 
-    private fun applyPrefs(p: Prefs) {
-        val old = prefs
-        prefs = p
+    /** The settings in force. Pure Audio switches processing off here, without touching what the user has saved. */
+    private var active: Prefs = Prefs()
+    private fun applyPrefs(saved: Prefs) {
+        val old = active
+        prefs = saved
+        val p = AudioModes.effective(saved)
+        active = p
         val pb = p.playback
         // A party uses one shared 1x timeline (the guest coordinator owns small speed corrections): personal speed,
         // pitch, silence skipping and fades are suspended and come back when the party ends.
@@ -349,6 +365,7 @@ class PlaybackService : MediaSessionService() {
         fading.gain = ReplayGain.factor(gainTags, pb.normalization)
         if (old.eq != p.eq || !eqApplied) { container.effects.apply(p.eq); eqApplied = true }
         if (old.notificationActions != p.notificationActions) updateButtons()
+        monitor.onPrefs(p, fading.gain)
     }
     private var focusApplied = false
     private var eqApplied = false
@@ -390,6 +407,7 @@ class PlaybackService : MediaSessionService() {
             p.repeatMode = Player.REPEAT_MODE_OFF
             p.playbackParameters = PlaybackParameters.DEFAULT
             applyPrefs(prefs)
+            monitor.onParty()
         }
 
         override fun endParty() {
@@ -409,8 +427,9 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             personal = null
-            p.playbackParameters = PlaybackParameters(prefs.playback.speed, prefs.playback.pitch)
+            p.playbackParameters = PlaybackParameters(active.playback.speed, active.playback.pitch)
             applyPrefs(prefs)
+            monitor.onParty()
             updateButtons()
         }
 
@@ -438,7 +457,9 @@ class PlaybackService : MediaSessionService() {
     // ---- Bluetooth: resume after a reconnect (only after a pause caused by the disconnect, within 30 min) ----
 
     private val deviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) { monitor.onRoute() }
         override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+            monitor.onRoute()
             if (!prefs.playback.resumeOnBluetooth || noisyPausedAt == 0L) return
             val bt = added.any { it.isSink && it.type in BT_TYPES }
             val recent = android.os.SystemClock.elapsedRealtime() - noisyPausedAt < 30 * 60_000L

@@ -101,7 +101,7 @@ class Backup(private val context: Context, private val repo: LibraryRepository, 
     }
 
     companion object {
-        /** Device-specific: folder grants and the hidden diagnostics overlay don't travel between phones. */
-        val SkipKeys = setOf("lyrics_folder", "perf_overlay", "permission_asked")
+        /** Device-specific: folder grants, the hidden diagnostics overlay, private listening, history limits and USB output don't travel between phones. */
+        val SkipKeys = setOf("lyrics_folder", "perf_overlay", "permission_asked", "listening_private", "listening_keep_days", "audio_bit_perfect")
     }
 }

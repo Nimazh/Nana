@@ -56,6 +56,7 @@ class HomeActions(
     val onPlayList: (List<Track>, Int) -> Unit = { _, _ -> },
     val onTrackActions: (Track) -> Unit = {},
     val onTogglePlay: () -> Unit = {},
+    val onListening: () -> Unit = {},
 )
 
 @Composable
@@ -87,6 +88,8 @@ fun HomeScreen(
     hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
     now: Long = System.currentTimeMillis(),
     profile: app.Nana.profile.ProfileUi = app.Nana.profile.ProfileUi(name = userName),
+    /** Today's listening; read by its own row only, so a new minute never recomposes the page. */
+    listening: State<app.Nana.ui.listening.HomeListening?>? = null,
 ) {
     val features = remember(library, now / 3_600_000) { library.features(now) }
     val albums = remember(library) { albumsOf(library.browseTracks) }
@@ -119,6 +122,7 @@ fun HomeScreen(
                 )
             }
             item(key = "chips") { ChipRow(chips, chip, onChip) }
+            if (chip == 0 && listening != null) item(key = "listening") { listening.value?.let { app.Nana.ui.listening.HomeListeningRow(it, actions.onListening) } }
 
             if (chip == 0 && features.isNotEmpty()) {
                 item(key = "features-title") {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Listening history stays on the phone: it is never part of Android's cloud backup. Everything else is, as before. -->
+<full-backup-content>
+        <exclude domain="database" path="listening.db" />
+        <exclude domain="database" path="listening.db-wal" />
+        <exclude domain="database" path="listening.db-shm" />
+        <exclude domain="database" path="listening.db-journal" />
+</full-backup-content>

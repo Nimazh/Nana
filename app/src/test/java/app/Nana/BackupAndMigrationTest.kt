@@ -91,7 +91,7 @@ class BackupAndMigrationTest {
             db.execSQL("INSERT INTO play_stats (trackId, playCount, lastPlayedAt) VALUES ('ms:7', 4, 99)")
             db.version = 1
         }
-        val room = Room.databaseBuilder(ctx, NanaDatabase::class.java, name).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+        val room = Room.databaseBuilder(ctx, NanaDatabase::class.java, name).addMigrations(MIGRATION_1_2, app.Nana.data.db.MIGRATION_2_3).allowMainThreadQueries().build()
         val repo = LibraryRepository(ctx, room.dao())
         val t = repo.userTracks.first().single()
         assertEquals("Old Song", t.title); assertEquals(123000L, t.durationMs); assertEquals("Old Song.mp3", t.fileName)
@@ -99,7 +99,19 @@ class BackupAndMigrationTest {
         assertEquals(listOf("ms:7"), repo.likes.first())
         assertEquals(listOf("ms:7"), repo.playlistTrackIds(1))
         assertEquals(PlayStat(4, 99), repo.stats.first()["ms:7"])
-        assertEquals(2, room.openHelper.readableDatabase.version)
+        assertEquals(3, room.openHelper.readableDatabase.version); assertEquals(0, room.audioInfo().stamps().size)
         room.close()
+    }
+
+    /** The database of Nana 0.6.0 to 0.13.0 (schema v2), filled in every table, opened by 0.14.0. */
+    @Test fun version2KeepsEveryRow() = runBlocking {
+        val name = "migrate-2.db"; ctx.deleteDatabase(name); val schema = JSONObject(File("schemas/app.Nana.data.db.NanaDatabase/2.json").readText()).getJSONObject("database"); val before = LinkedHashMap<String, String>()
+        fun dump(db: SQLiteDatabase, t: String) = db.rawQuery("SELECT * FROM $t ORDER BY 1", null).use { c -> buildString { while (c.moveToNext()) append((0 until c.columnCount).joinToString("|") { c.getColumnName(it) + "=" + c.getString(it) }).append('\n') } }
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            val es = schema.getJSONArray("entities"); for (i in 0 until es.length()) { val e = es.getJSONObject(i); val t = e.getString("tableName"); db.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", t)); e.optJSONArray("indices")?.let { x -> for (j in 0 until x.length()) db.execSQL(x.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", t)) }
+                val f = e.getJSONArray("fields"); repeat(3) { k -> db.execSQL("INSERT INTO $t VALUES (" + (0 until f.length()).joinToString(",") { c -> if (f.getJSONObject(c).getString("affinity") == "TEXT") "'متن $c-$k'" else "${k + 1 + c * 10}" } + ")") }; before[t] = dump(db, t) }
+            schema.getJSONArray("setupQueries").let { for (i in 0 until it.length()) db.execSQL(it.getString(i)) }; db.version = 2 }
+        val room = Room.databaseBuilder(ctx, NanaDatabase::class.java, name).addMigrations(MIGRATION_1_2, app.Nana.data.db.MIGRATION_2_3).allowMainThreadQueries().build(); assertEquals(3, room.dao().allTracks().size); room.audioInfo().put(listOf(app.Nana.audio.AudioInfo("FLAC").toEntity("ms:1", "s", 1))); assertEquals("FLAC", room.audioInfo().find("ms:1")!!.codec); room.close()
+        SQLiteDatabase.openDatabase(ctx.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db -> assertEquals(3, db.version); assertEquals(8, before.size); for ((t, rows) in before) assertEquals(t, rows, dump(db, t)) }
     }
 }

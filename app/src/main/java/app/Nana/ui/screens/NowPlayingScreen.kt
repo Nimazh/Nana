@@ -78,6 +78,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -132,6 +133,8 @@ fun NowPlayingScreen(
     partyLabel: String? = null,
     /** The playback clock. With it the seek bar moves smoothly by itself; without it (still pictures) it follows [position]. */
     clock: StateFlow<PlaybackAnchor>? = null,
+    /** The quality badge between the two times; a slot of its own, so a late answer never moves anything. */
+    badge: @Composable () -> Unit = {},
 ) {
     TraceRecompose("NowPlaying.body")
     val ctx = LocalContext.current
@@ -197,7 +200,7 @@ fun NowPlayingScreen(
                     Box(Modifier.layoutId("row").fillMaxWidth()) { TrackRow(track, liked, actions, m) }
                     Column(Modifier.layoutId("controls").fillMaxWidth()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Box(Modifier.arrives(m, 2, withTitle = true)) { SeekSection(player.durationMs, position, { if (player.canSeek) actions.onSeek(it) }, m, clock) }
+                            Box(Modifier.arrives(m, 2, withTitle = true)) { SeekSection(player.durationMs, position, { if (player.canSeek) actions.onSeek(it) }, m, clock, badge) }
                             Spacer(Modifier.height(16.dp))
                             Box(Modifier.arrives(m, 3, withTitle = true)) { Transport(player, actions) }
                         }
@@ -399,7 +402,7 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit, modifier: Modifier) 
  * shown second. One seek on release; the released position is held until the player confirms it.
  */
 @Composable
-private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit, m: PlayerMotion? = null, clock: StateFlow<PlaybackAnchor>? = null) {
+private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit, m: PlayerMotion? = null, clock: StateFlow<PlaybackAnchor>? = null, badge: @Composable () -> Unit = {}) {
     val width = remember { mutableIntStateOf(0) }
     val pos = if (clock == null) position.collectAsStateWithLifecycle() else rememberSmoothPosition(clock, durationMs, width)
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -473,12 +476,16 @@ private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Lo
                     } else drawCircle(palette.text, knob, Offset(x, y))
                 },
         )
+        Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().offset(y = (-10).dp)) {
             Text(formatTime(shownMs), style = MaterialTheme.typography.labelMedium.merge(Tabular), color = Nana.Muted,
                 modifier = Modifier.graphicsLayer { translationX = -5.dp.toPx() * grow.value; translationY = 6.dp.toPx() * grow.value })
             Spacer(Modifier.weight(1f))
             Text(formatTime(durationMs), style = MaterialTheme.typography.labelMedium.merge(Tabular), color = Nana.Muted,
                 modifier = Modifier.graphicsLayer { translationX = 5.dp.toPx() * grow.value; translationY = 6.dp.toPx() * grow.value })
+        }
+            // Takes no height of its own: the row of times decides, with or without a badge.
+            Box(Modifier.align(Alignment.TopCenter).layout { x, c -> val b = x.measure(c.copy(minWidth = 0, minHeight = 0, maxWidth = (c.maxWidth * 0.62f).toInt())); layout(b.width, 0) { b.place(0, -(14.dp.roundToPx())) } }) { badge() }
         }
     }
 }

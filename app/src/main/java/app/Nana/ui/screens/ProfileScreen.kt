@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,7 @@ class ProfileActions(
     val onSignIn: () -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onSwitchAccount: () -> Unit = {},
+    val onListening: () -> Unit = {},
 )
 
 /** The profile picture: a supplied avatar, the private photo, the Google photo, or the monogram. Always a circle. */
@@ -163,6 +165,7 @@ private fun ProfileBody(ui: ProfileUi, a: ProfileActions, padding: PaddingValues
                 Text(stringResource(R.string.profile_private_note), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, modifier = Modifier.fillMaxWidth())
             }
         }
+        item { SettingsGroup(null) { NavRow(androidx.compose.material.icons.Icons.Rounded.DonutLarge, stringResource(R.string.la_title), stringResource(R.string.la_profile_body), a.onListening) } }
         item { SettingsGroup(stringResource(R.string.profile_account)) { AccountSection(ui, a) } }
     }
 }

@@ -57,6 +57,30 @@ data class LyricsPrefs(
     val folderUri: String? = null,
 )
 
+enum class CalendarChoice { AUTO, GREGORIAN, PERSIAN }
+enum class WeekStart { AUTO, SATURDAY, SUNDAY, MONDAY }
+
+data class ListeningPrefs(
+    /** Record listening time on this phone. */
+    val record: Boolean = true,
+    /** A temporary "don't record": the same effect, but shown wherever statistics are. */
+    val private: Boolean = false,
+    /** Minutes per day; 0 = no goal. */
+    val goalMin: Int = 60,
+    val calendar: CalendarChoice = CalendarChoice.AUTO,
+    val weekStart: WeekStart = WeekStart.AUTO,
+    /** Days to keep; 0 = everything. */
+    val keepDays: Int = 0,
+) { val active: Boolean get() = record && !private }
+
+data class AudioPrefs(
+    val mode: app.Nana.audio.AudioMode = app.Nana.audio.AudioMode.AUTOMATIC,
+    /** Ask Android 14+ for bit-perfect output on a USB device that offers it. */
+    val bitPerfect: Boolean = false,
+    /** Format next to songs in lists. */
+    val badges: Boolean = false,
+)
+
 data class Prefs(
     val onboardingDone: Boolean = false,
     val permissionAsked: Boolean = false,
@@ -79,6 +103,8 @@ data class Prefs(
     val debugLog: Boolean = false,
     val tracksSort: TrackSort = TrackSort.TITLE,
     val tracksAscending: Boolean = true,
+    val listening: ListeningPrefs = ListeningPrefs(),
+    val audio: AudioPrefs = AudioPrefs(),
 )
 
 private inline fun <reified E : Enum<E>> enumOr(v: String?, d: E): E = runCatching { enumValueOf<E>(v ?: return d) }.getOrDefault(d)
@@ -124,6 +150,16 @@ class PreferencesStore(private val context: Context) {
         val debug = booleanPreferencesKey("debug_log")
         val tracksSort = stringPreferencesKey("tracks_sort")
         val tracksAsc = booleanPreferencesKey("tracks_ascending")
+        // 0.14.0
+        val listenRecord = booleanPreferencesKey("listening_record")
+        val listenPrivate = booleanPreferencesKey("listening_private")
+        val listenGoal = intPreferencesKey("listening_goal_min")
+        val listenCalendar = stringPreferencesKey("listening_calendar")
+        val listenWeek = stringPreferencesKey("listening_week_start")
+        val listenKeep = intPreferencesKey("listening_keep_days")
+        val audioMode = stringPreferencesKey("audio_mode")
+        val bitPerfect = booleanPreferencesKey("audio_bit_perfect")
+        val badges = booleanPreferencesKey("audio_badges")
     }
 
     val flow: Flow<Prefs> = context.nanaPrefs.data
@@ -173,6 +209,12 @@ class PreferencesStore(private val context: Context) {
     suspend fun setCrashLog(v: Boolean) = edit { it[Keys.crash] = v }
     suspend fun setDebugLog(v: Boolean) = edit { it[Keys.debug] = v }
     suspend fun setTracksSort(s: TrackSort, ascending: Boolean) = edit { it[Keys.tracksSort] = s.name; it[Keys.tracksAsc] = ascending }
+
+    suspend fun setListening(l: ListeningPrefs) = edit {
+        it[Keys.listenRecord] = l.record; it[Keys.listenPrivate] = l.private; it[Keys.listenGoal] = l.goalMin.coerceIn(0, 1440)
+        it[Keys.listenCalendar] = l.calendar.name; it[Keys.listenWeek] = l.weekStart.name; it[Keys.listenKeep] = l.keepDays.coerceAtLeast(0)
+    }
+    suspend fun setAudio(a: AudioPrefs) = edit { it[Keys.audioMode] = a.mode.name; it[Keys.bitPerfect] = a.bitPerfect; it[Keys.badges] = a.badges }
 
     companion object {
         /** Every key with a value, as plain JSON-friendly values: used by backup export. */
@@ -228,6 +270,11 @@ class PreferencesStore(private val context: Context) {
             debugLog = p[Keys.debug] ?: false,
             tracksSort = enumOr(p[Keys.tracksSort], TrackSort.TITLE),
             tracksAscending = p[Keys.tracksAsc] ?: true,
+            listening = ListeningPrefs(
+                record = p[Keys.listenRecord] ?: true, private = p[Keys.listenPrivate] ?: false, goalMin = (p[Keys.listenGoal] ?: 60).coerceIn(0, 1440),
+                calendar = enumOr(p[Keys.listenCalendar], CalendarChoice.AUTO), weekStart = enumOr(p[Keys.listenWeek], WeekStart.AUTO), keepDays = (p[Keys.listenKeep] ?: 0).coerceAtLeast(0),
+            ),
+            audio = AudioPrefs(enumOr(p[Keys.audioMode], app.Nana.audio.AudioMode.AUTOMATIC), p[Keys.bitPerfect] ?: false, p[Keys.badges] ?: false),
         )
     }
 }

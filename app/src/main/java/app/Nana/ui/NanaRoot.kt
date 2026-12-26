@@ -261,6 +261,16 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     Overlays(vm, lib, player, current, actions)
 }
 
+/** What the file of [t] contains. Keyed by the song, so the answer for the last one is never shown for this one. */
+@Composable
+private fun rememberAudioInfo(vm: NanaViewModel, t: Track): app.Nana.audio.AudioInfo? {
+    var info by remember(t.id, t.uri) { mutableStateOf<app.Nana.audio.AudioInfo?>(null) }
+    LaunchedEffect(t.id, t.uri) { if (!app.Nana.party.PartyIds.isParty(t.id)) info = vm.audioInfo(t) }
+    return info
+}
+@Composable
+private fun PlayerBadge(vm: NanaViewModel, t: Track) { app.Nana.ui.audio.QualityBadge(rememberAudioInfo(vm, t), { vm.audioPathOpen = true }) }
+
 /** Its own scope: opening the player must not recompose the screens behind it. */
 @Composable
 private fun BackToTabs(vm: NanaViewModel) = BackHandler(enabled = !vm.nowPlayingOpen && (vm.stack.size > 1 || vm.stack.lastOrNull() != Route.Home)) { vm.back() }
@@ -309,7 +319,7 @@ private fun PlayerHost(
     NowPlayingScreen(
         track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
         backdrop = backdrop, actions = actions, partyLabel = partyLabel, motion = motion, sourceLabel = source,
-        previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion, clock = vm.clock,
+        previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion, clock = vm.clock, badge = { PlayerBadge(vm, t) },
         // Prepared under the finger, but placed (visible, touchable) only once the player is really on its way.
         modifier = Modifier.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
         panel = { which ->
@@ -380,6 +390,7 @@ private fun Screens(
             onOpenAlbum = libraryActions.onOpenAlbum, onOpenPlaylist = libraryActions.onOpenPlaylist,
             onSeeAllAlbums = { vm.openLibrary(LibraryChip.ALBUMS) }, onCreatePlaylist = libraryActions.onCreatePlaylist,
             onPlayList = vm::playList, onTrackActions = libraryActions.onTrackActions, onTogglePlay = vm::togglePlay,
+            onListening = { vm.push(Route.Listening) },
         )
     }
 
@@ -398,6 +409,7 @@ private fun Screens(
         onBack = { vm.back() }, onName = vm::setProfileName, onSaveAvatar = { vm.saveAvatar(it) }, onChoosePhoto = actions.pickProfilePhoto,
         onCropSave = { vm.saveCrop(it) }, onCropCancel = vm::cancelCrop, onDiscardPhoto = vm::discardPendingPhoto,
         onSignIn = actions.signIn, onSignOut = actions.signOut, onSwitchAccount = actions.switchAccount,
+        onListening = { vm.push(Route.Listening) },
     ) }
 
     val atRoot = vm.stack.size == 1 && route in PagerRoutes
@@ -423,13 +435,14 @@ private fun Screens(
                     lib, player, profile.name, access, vm.homeChip, { vm.homeChip = it },
                     homeActions,
                     padding,
-                    profile = profile,
+                    profile = profile, listening = vm.homeListening.collectAsStateWithLifecycle(),
                 )
+                Route.Listening -> ListeningRoute(vm, lib, padding)
                 Route.Profile -> ProfileScreen(profile, vm.cropSource, vm.pendingPhoto, profileActions, padding)
                 Route.Library -> MyMusicScreen(lib, player, access, vm.libraryChip, { vm.libraryChip = it }, prefs.sort,
                     showBack = vm.stack.size > 1, actions = libraryActions, contentPadding = padding)
                 Route.Search -> SearchScreen(lib, player, vm.searchQuery, { vm.searchQuery = it }, vm.searchAutoFocus, libraryActions, padding)
-                Route.Tracks -> TracksScreen(lib, player, access, prefs.tracksSort, prefs.tracksAscending, tracksActions, padding)
+                Route.Tracks -> TracksRoute(vm, lib, player, access, prefs, tracksActions, padding)
                 Route.Settings -> SettingsScreen(rememberSettingsState(vm, lib, access, prefs), settingsActions, padding)
                 is Route.SettingsSection -> SettingsDetail(r.section, rememberSettingsState(vm, lib, access, prefs), settingsActions, padding)
                 is Route.AlbumDetail -> {
@@ -493,6 +506,27 @@ private fun Screens(
     }
 }
 
+/** The library with what is known about its files. The files' data is only collected when something shows it. */
+@Composable
+private fun TracksRoute(vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, access: MusicAccess, prefs: Prefs, actions: TracksActions, padding: PaddingValues) {
+    var asked by remember { mutableStateOf(false) }
+    val needed = prefs.audio.badges || prefs.tracksSort.technical || vm.audioFilter.active || asked
+    val audio = if (needed) vm.audioInfos.collectAsStateWithLifecycle().value else emptyMap()
+    TracksScreen(lib, player, access, prefs.tracksSort, prefs.tracksAscending, actions, padding, audio = audio, filter = vm.audioFilter, onFilter = { vm.audioFilter = it }, badges = prefs.audio.badges, onFilterOpened = { asked = true })
+}
+
+@Composable
+private fun ListeningRoute(vm: NanaViewModel, lib: LibraryState, padding: PaddingValues) {
+    val m: app.Nana.ui.listening.ListeningActivityViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val ui by m.ui.collectAsStateWithLifecycle()
+    val latest by rememberUpdatedState(lib)
+    val actions = remember(vm, m) { app.Nana.ui.listening.ListeningActions(
+        onBack = { vm.back() }, onSettings = { vm.push(Route.SettingsSection(SettingsPage.LISTENING)) }, onPeriod = m::choose, onStep = m::step, onDay = m::openDay, onRange = m::custom,
+        onGoal = { m.setGoal(it) }, onShare = { vm.shareListening = m.ui.value }, onResume = { m.resume() }, onTrack = { id -> latest.byId[id]?.let { vm.actionTarget = ActionTarget(it) } },
+    ) }
+    app.Nana.ui.listening.ListeningScreen(ui, { latest.byId[it]?.art }, actions, padding)
+}
+
 @Composable
 private fun MissingDetail(vm: NanaViewModel) { LaunchedEffect(Unit) { vm.back() } }
 
@@ -513,11 +547,14 @@ private fun rememberSettingsState(vm: NanaViewModel, lib: LibraryState, access: 
     val profileUi by vm.profileUi.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val now = vm.currentTrack(lib, player)
+    val path by vm.audioPath.collectAsStateWithLifecycle()
+    val audioScan by vm.audioScan.collectAsStateWithLifecycle()
     var widgetDiag by remember { mutableStateOf<app.Nana.widget.WidgetDiagnostics.Snapshot?>(null) }
     LaunchedEffect(vm.widgetDiagVersion, player.connected) { widgetDiag = withContext(Dispatchers.IO) { app.Nana.widget.WidgetDiagnostics.snapshot(ctx) } }
     return SettingsState(prefs, lib, access, BuildConfig.VERSION_NAME, scan, sleep, { vm.sleepTimer.remainingMs() }, caps, systemEq, volumes, logBytes,
         widgets = widgets, widgetDiag = widgetDiag, playerConnected = player.connected, profile = profileUi, nowTrack = now, nowPlaying = player.isPlaying, nowLiked = now?.id?.let { it in lib.likedSet } == true,
-        nowPositionMs = remember(now?.id, player.isPlaying) { vm.position.value })
+        nowPositionMs = remember(now?.id, player.isPlaying) { vm.position.value }, audioPath = path, audioScan = audioScan,
+        bitPerfectOffered = remember(path.route) { path.route.kind == app.Nana.audio.RouteKind.USB && app.Nana.audio.UsbMixer.offers(ctx, path.route.id) })
 }
 
 @Composable
@@ -546,6 +583,14 @@ private fun rememberSettingsActions(vm: NanaViewModel, actions: ActivityActions)
             onCrashLog = vm::setCrashLog, onDebugLog = vm::setDebugLog, onShareLog = actions.shareLog,
             onClearLogs = { confirm(R.string.clear_logs_confirm, R.string.clear_logs_confirm_body, R.string.clear) { vm.clearLogs() } },
             onOpenGithub = { actions.openUrl("https://github.com/Nimazh/Nana") },
+            onAudio = { vm.updateAudio(it) },
+            onAudioMode = { mode -> if (mode == app.Nana.audio.AudioMode.PURE) confirm(R.string.aq_pure_title, R.string.aq_pure_confirm, R.string.aq_switch) { vm.updateAudio { it.copy(mode = mode) } } else vm.updateAudio { it.copy(mode = mode) } },
+            onBitPerfect = { on -> if (on) confirm(R.string.aq_bp_confirm_title, R.string.aq_bp_confirm, R.string.aq_switch) { vm.updateAudio { it.copy(bitPerfect = true) } } else vm.updateAudio { it.copy(bitPerfect = false) } },
+            onAudioPath = { vm.audioPathOpen = true },
+            onListening = { vm.updateListening(it) }, onOpenListening = { vm.push(Route.Listening) },
+            onKeepHistory = { d -> if (d == 0) vm.keepHistory(0) else confirm(R.string.la_keep_title, R.string.la_keep_body, R.string.clear) { vm.keepHistory(d) } },
+            onExportListening = { vm.exportListening(ctx) },
+            onClearListening = { confirm(R.string.la_clear_title, R.string.la_clear_body, R.string.clear) { vm.clearListening() } },
         )
     }
 }
@@ -582,6 +627,13 @@ private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.play
             ) }, online = online)
         }
     }
+    if (vm.audioPathOpen) {
+        val path by vm.audioPath.collectAsStateWithLifecycle()
+        val info = current?.let { rememberAudioInfo(vm, it) }
+        NanaSheet({ vm.audioPathOpen = false }) { app.Nana.ui.audio.AudioPathContent(current, info, path.takeIf { it.mediaId == current?.id } ?: path.copy(out = null, decoded = null), onSettings = { vm.audioPathOpen = false; vm.nowPlayingOpen = false; vm.push(Route.SettingsSection(SettingsPage.AUDIO)) }) }
+    }
+    vm.audioInfoTrack?.let { t -> val info = rememberAudioInfo(vm, t); NanaSheet({ vm.audioInfoTrack = null }) { app.Nana.ui.audio.AudioPathContent(t, info, null) } }
+    vm.shareListening?.let { u -> app.Nana.ui.listening.ShareSheet(u, { lib.byId[it]?.art }) { vm.shareListening = null } }
     if (vm.sleepOpen) {
         val st by vm.sleepTimer.state.collectAsStateWithLifecycle()
         NanaSheet({ vm.sleepOpen = false }) {
@@ -607,6 +659,7 @@ private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.play
                     onGoArtist = { close(); vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
                     onAttachLyrics = { vm.requestLyricsFor(t); close(); actions.pickLyrics() },
                     onRemoveImport = { vm.removeImported(t); close() },
+                    onAudioInfo = { close(); vm.audioInfoTrack = t },
                     onRemoveFromPlaylist = { target.playlistId?.let { pid -> target.playlistIndex?.let { vm.removePlaylistTrack(pid, it) } }; close() },
                 ),
             )

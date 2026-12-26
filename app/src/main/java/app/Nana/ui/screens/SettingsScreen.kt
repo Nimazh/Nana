@@ -39,7 +39,7 @@ import app.Nana.ui.ScanState
 import app.Nana.ui.components.*
 import app.Nana.ui.theme.*
 
-enum class SettingsPage { PLAYBACK, SOUND, LIBRARY, LYRICS, APPEARANCE, WIDGETS, NOTIFICATION, BACKUP, DIAGNOSTICS, ABOUT, LICENSES }
+enum class SettingsPage { PLAYBACK, AUDIO, SOUND, LISTENING, LIBRARY, LYRICS, APPEARANCE, WIDGETS, NOTIFICATION, BACKUP, DIAGNOSTICS, ABOUT, LICENSES }
 
 /** Everything Settings shows. Plain data, so every screen can be rendered in tests without a view model. */
 data class SettingsState(
@@ -66,6 +66,10 @@ data class SettingsState(
     val nowLiked: Boolean = false,
     val nowPositionMs: Long = 0,
     val widgetMotionSupported: Boolean = Build.VERSION.SDK_INT >= 31,
+    val audioPath: app.Nana.audio.AudioPathState = app.Nana.audio.AudioPathState(),
+    val audioScan: Pair<Int, Int>? = null,
+    /** A USB device that offers a bit-perfect mode is connected. */
+    val bitPerfectOffered: Boolean = false,
 )
 
 class SettingsActions(
@@ -106,6 +110,15 @@ class SettingsActions(
     val onShareLog: () -> Unit = {},
     val onClearLogs: () -> Unit = {},
     val onOpenGithub: () -> Unit = {},
+    val onAudio: ((AudioPrefs) -> AudioPrefs) -> Unit = {},
+    val onAudioMode: (app.Nana.audio.AudioMode) -> Unit = {},
+    val onBitPerfect: (Boolean) -> Unit = {},
+    val onAudioPath: () -> Unit = {},
+    val onListening: ((ListeningPrefs) -> ListeningPrefs) -> Unit = {},
+    val onKeepHistory: (Int) -> Unit = {},
+    val onOpenListening: () -> Unit = {},
+    val onExportListening: () -> Unit = {},
+    val onClearListening: () -> Unit = {},
 )
 
 @Composable
@@ -141,9 +154,13 @@ fun SettingsScreen(
         item { SettingsGroup(stringResource(R.string.settings_listening)) {
             NavRow(Icons.Rounded.PlayCircle, stringResource(R.string.settings_playback), playbackSummary(state), { actions.onOpen(SettingsPage.PLAYBACK) })
             RowDivider()
+            NavRow(Icons.Rounded.HighQuality, stringResource(R.string.aq_title), app.Nana.ui.audio.modeName(prefs.audio.mode), { actions.onOpen(SettingsPage.AUDIO) })
+            RowDivider()
             NavRow(Icons.Rounded.GraphicEq, stringResource(R.string.settings_sound), soundSummary(state), { actions.onOpen(SettingsPage.SOUND) })
             RowDivider()
             NavRow(Icons.Rounded.Lyrics, stringResource(R.string.settings_lyrics), lyricsSummary(prefs.lyrics), { actions.onOpen(SettingsPage.LYRICS) })
+            RowDivider()
+            NavRow(Icons.Rounded.DonutLarge, stringResource(R.string.la_title), listeningSummary(prefs.listening), { actions.onOpen(SettingsPage.LISTENING) })
         } }
         item { SettingsGroup(stringResource(R.string.settings_library)) {
             NavRow(Icons.Rounded.LibraryMusic, stringResource(R.string.settings_library_page), librarySummary(state), { actions.onOpen(SettingsPage.LIBRARY) })
@@ -177,6 +194,11 @@ private fun playbackSummary(s: SettingsState): String {
     if (s.sleep != null) parts += stringResource(R.string.sum_sleep_on)
     return parts.joinToString(" · ")
 }
+
+@Composable
+private fun listeningSummary(l: ListeningPrefs): String = when { !l.record -> stringResource(R.string.toggle_off); l.private -> stringResource(R.string.la_set_private); l.goalMin == 0 -> stringResource(R.string.la_goal_none); else -> stringResource(R.string.la_sum, minutes(l.goalMin)) }
+@Composable
+internal fun minutes(m: Int): String = if (m < 60) stringResource(R.string.la_m, m) else if (m % 60 == 0) stringResource(R.string.la_h, m / 60) else stringResource(R.string.la_hm, m / 60, m % 60)
 
 @Composable
 private fun soundSummary(s: SettingsState): String = when {

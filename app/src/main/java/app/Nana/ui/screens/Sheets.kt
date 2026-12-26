@@ -137,6 +137,7 @@ class TrackSheetActions(
     val onAttachLyrics: () -> Unit = {},
     val onRemoveImport: () -> Unit = {},
     val onRemoveFromPlaylist: () -> Unit = {},
+    val onAudioInfo: () -> Unit = {},
 )
 
 @Composable
@@ -161,6 +162,7 @@ fun TrackActionsContent(track: Track, liked: Boolean, options: TrackActionOption
         if (options.playlistIndex != null) ActionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.action_remove_from_playlist), a.onRemoveFromPlaylist)
         ActionRow(Icons.Rounded.Album, stringResource(R.string.action_go_album), a.onGoAlbum)
         ActionRow(Icons.Rounded.Person, stringResource(R.string.action_go_artist), a.onGoArtist)
+        ActionRow(Icons.Rounded.GraphicEq, stringResource(R.string.aq_info), a.onAudioInfo)
         if (options.canLyrics) ActionRow(Icons.AutoMirrored.Rounded.Notes, stringResource(R.string.action_attach_lyrics), a.onAttachLyrics)
         if (options.canRemoveImport) ActionRow(Icons.Rounded.DeleteOutline, stringResource(R.string.action_remove_import), a.onRemoveImport)
     }

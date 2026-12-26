@@ -12,6 +12,9 @@ enum class TrackSort(val defaultAscending: Boolean, val alphabetical: Boolean) {
     TITLE(true, true), ARTIST(true, true), ALBUM(true, true),
     DATE_ADDED(false, false), DATE_MODIFIED(false, false), DURATION(true, false), YEAR(false, false),
     TRACK_NUMBER(true, false), MOST_PLAYED(false, false), RECENTLY_PLAYED(false, false), FILE_NAME(true, true),
+    SAMPLE_RATE(false, false), BIT_DEPTH(false, false), BITRATE(false, false), FILE_SIZE(false, false);
+    /** Needs what [app.Nana.audio.AudioProbe] read from the files. */
+    val technical: Boolean get() = this >= SAMPLE_RATE
 }
 
 /**
@@ -76,7 +79,7 @@ data class SortedTracks(val tracks: List<Track>, val sections: List<SortSection>
  * Sorts [tracks] by [sort]. Pure and allocation-light (one collation key per track); call it off the main thread.
  * Ties fall back to title then id, so the order is stable and deterministic.
  */
-fun sortTracksBy(tracks: List<Track>, sort: TrackSort, ascending: Boolean, stats: Map<String, PlayStat> = emptyMap()): SortedTracks {
+fun sortTracksBy(tracks: List<Track>, sort: TrackSort, ascending: Boolean, stats: Map<String, PlayStat> = emptyMap(), audio: Map<String, app.Nana.audio.AudioInfo> = emptyMap()): SortedTracks {
     app.Nana.perf.PerfTrace.sortRan()
     class Row(val t: Track, val title: CollationKey, val text: CollationKey?)
     val rows = tracks.map { t ->
@@ -103,6 +106,10 @@ fun sortTracksBy(tracks: List<Track>, sort: TrackSort, ascending: Boolean, stats
         TrackSort.TRACK_NUMBER -> Comparator<Row> { a, b -> TitleCollation.compare(a.t.album, b.t.album) }.thenBy { it.t.trackNumber }
         TrackSort.MOST_PLAYED -> num { (stats[it.t.id]?.playCount ?: 0).toLong() }
         TrackSort.RECENTLY_PLAYED -> num { stats[it.t.id]?.lastPlayedAt ?: 0L }
+        TrackSort.SAMPLE_RATE -> num { audio[it.t.id]?.sampleRate?.toLong() ?: 0L }
+        TrackSort.BIT_DEPTH -> num { audio[it.t.id]?.let { a -> a.bitDepth * 10_000_000L + a.sampleRate } ?: 0L }
+        TrackSort.BITRATE -> num { audio[it.t.id]?.bitrate?.toLong() ?: 0L }
+        TrackSort.FILE_SIZE -> num { audio[it.t.id]?.sizeBytes ?: 0L }
     }
     val ordered = rows.sortedWith((if (ascending) primary else primary.reversed()).then(byTitle)).map { it.t }
     val sections = if (!sort.alphabetical) emptyList() else buildList {

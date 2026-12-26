@@ -39,6 +39,8 @@ import app.Nana.data.*
 import app.Nana.playback.PlayerUiState
 import app.Nana.ui.components.Notice
 import app.Nana.ui.components.Tab
+import app.Nana.audio.AudioFilter
+import app.Nana.ui.listening.homeListening
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -55,6 +57,7 @@ sealed interface Route {
     data class PlaylistDetail(val id: Long) : Route
     data class CollectionDetail(val kind: FeatureKind) : Route
     data object Profile : Route
+    data object Listening : Route
 }
 
 fun Tab.route(): Route = when (this) {
@@ -112,6 +115,26 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
     val position: StateFlow<Long> = c.player.position
     val clock: StateFlow<app.Nana.playback.PlaybackAnchor> = c.player.clock
 
+    // ---- listening activity and audio quality ----
+    val homeListening: StateFlow<app.Nana.ui.listening.HomeListening?> = homeListening(c.listening, c.prefs.flow.map { it.listening }.distinctUntilChanged())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val listeningRepo get() = c.listening
+    val audioPath: StateFlow<app.Nana.audio.AudioPathState> get() = c.audioPath.state
+    val audioInfos: StateFlow<Map<String, app.Nana.audio.AudioInfo>> get() = c.audioInfo.all
+    val audioScan: StateFlow<Pair<Int, Int>?> get() = c.audioInfo.scanning
+    suspend fun audioInfo(t: Track): app.Nana.audio.AudioInfo = c.audioInfo.load(t)
+    var audioFilter by mutableStateOf(AudioFilter())
+    /** The signal path of the playing song, or the details of any song from its menu. */
+    var audioPathOpen by mutableStateOf(false)
+    var audioInfoTrack by mutableStateOf<Track?>(null)
+    var shareListening by mutableStateOf<app.Nana.ui.listening.ListeningUi?>(null)
+
+    fun updateAudio(f: (AudioPrefs) -> AudioPrefs) = viewModelScope.launch { c.prefs.setAudio(f(c.prefs.current().audio)) }
+    fun updateListening(f: (ListeningPrefs) -> ListeningPrefs) = viewModelScope.launch { c.prefs.setListening(f(c.prefs.current().listening)) }
+    fun keepHistory(days: Int) = viewModelScope.launch { c.prefs.setListening(c.prefs.current().listening.copy(keepDays = days)); c.listening.trim(days) }
+    fun exportListening(ctx: android.content.Context) = viewModelScope.launch { app.Nana.ui.listening.ReportPicture.shareHistory(ctx, c.listening) }
+    fun clearListening() = viewModelScope.launch { c.listening.clear(); notify(str(R.string.la_cleared)) }
+
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = _notice
 
@@ -142,6 +165,9 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         watchPartyAccount()
+        // Reads new and changed files in the background, a few seconds after the library is there.
+        viewModelScope.launch { library.filter { it.loaded }.map { it.allTracks }.distinctUntilChanged { a, b -> a.size == b.size && a.map { t -> t.id to t.dateModified } == b.map { t -> t.id to t.dateModified } }.flowOn(Dispatchers.Default).collect { c.audioInfo.scan(it) } }
+        viewModelScope.launch { runCatching { c.listening.trim(c.prefs.current().listening.keepDays) } }
         viewModelScope.launch {
             c.playbackNotices.filterNotNull().collect { n ->
                 notify(getApplication<Application>().getString(if (n.skipped) R.string.error_skipped else R.string.error_stopped, n.title))
@@ -427,11 +453,11 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True while something covers the main screens (Now Playing, sheets, dialogs): the tab pager doesn't page then. */
     val overlayOpen: Boolean
-        get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || partyOpen || pickerTrack != null || pickerTracks.isNotEmpty()
+        get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || partyOpen || pickerTrack != null || pickerTracks.isNotEmpty() || audioPathOpen || audioInfoTrack != null || shareListening != null
 
     /** Sheets and dialogs over the player keep their own gestures. */
     val canDragPlayer: Boolean
-        get() = actionTarget == null && dialog == null && !sleepOpen && !partyOpen && pickerTrack == null && pickerTracks.isEmpty()
+        get() = actionTarget == null && dialog == null && !sleepOpen && !partyOpen && pickerTrack == null && pickerTracks.isEmpty() && !audioPathOpen && audioInfoTrack == null
 
     fun selectTab(t: Tab) {
         editingPlaylist = null

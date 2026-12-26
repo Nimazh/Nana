@@ -63,6 +63,7 @@ class LibraryRepository(context: Context, private val dao: LibraryDao) {
     suspend fun setPlaylistOrder(id: Long, ids: List<String>) = dao.setPlaylistTracks(id, ids, now())
 
     suspend fun recordPlay(id: String) { if (!app.Nana.party.PartyIds.isParty(id)) dao.recordPlay(id, now()) }
+    suspend fun playCount(id: String): Int = dao.stat(id)?.playCount ?: 0
     suspend fun clearPlayHistory() = dao.clearStats()
 
     // ---- backup ----

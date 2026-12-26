@@ -19,9 +19,15 @@ data class PlaybackNotice(val title: String, val skipped: Boolean, val at: Long 
 
 class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val db: NanaDatabase = Room.databaseBuilder(context, NanaDatabase::class.java, "luma.db").addMigrations(app.Nana.data.db.MIGRATION_1_2).build()
+    val db: NanaDatabase = Room.databaseBuilder(context, NanaDatabase::class.java, "luma.db").addMigrations(app.Nana.data.db.MIGRATION_1_2, app.Nana.data.db.MIGRATION_2_3).build()
     val repository = LibraryRepository(context, db.dao())
     val prefs = PreferencesStore(context)
+    /** Listening history: its own database file, written by the playback service only. */
+    val listening = app.Nana.listening.ListeningRepository.open(context, appScope)
+    /** What each audio file contains, read from the files themselves. */
+    val audioInfo = app.Nana.audio.AudioInfoRepository(context, db.audioInfo(), appScope)
+    /** The live signal path; written by the playback service. */
+    val audioPath = app.Nana.audio.AudioPath()
     val scanner = MediaStoreScanner(context)
     val importer = ImportManager(context)
     val lyrics = LyricsLoader(context)

@@ -62,6 +62,40 @@ data class PlayStatEntity(@PrimaryKey val trackId: String, val playCount: Int, v
 @Entity(tableName = "lyrics")
 data class LyricsEntity(@PrimaryKey val trackId: String, val uri: String)
 
+/**
+ * What a file really contains, read from its own headers ([app.Nana.audio.AudioProbe]). One row per song; [stamp] tells
+ * whether the file has changed since. Zero and empty mean "not known", never a guess.
+ */
+@Entity(tableName = "audio_info")
+data class AudioInfoEntity(
+    @PrimaryKey val trackId: String,
+    val stamp: String,
+    val codec: String,
+    val profile: String,
+    val container: String,
+    val compression: String,
+    val quality: String,
+    val sampleRate: Int,
+    val bitDepth: Int,
+    val bitrate: Int,
+    val bitrateMode: String,
+    val channels: Int,
+    val sizeBytes: Long,
+    val durationMs: Long,
+    val problem: String,
+    val scannedAt: Long,
+)
+
+@Dao
+interface AudioInfoDao {
+    @Query("SELECT * FROM audio_info") fun observe(): Flow<List<AudioInfoEntity>>
+    @Query("SELECT * FROM audio_info WHERE trackId = :id") suspend fun find(id: String): AudioInfoEntity?
+    @Query("SELECT trackId, stamp FROM audio_info") suspend fun stamps(): List<AudioStamp>
+    @Upsert suspend fun put(items: List<AudioInfoEntity>)
+    @Query("DELETE FROM audio_info WHERE trackId NOT LIKE 'demo:%' AND trackId NOT IN (SELECT id FROM tracks)") suspend fun dropOrphans()
+}
+data class AudioStamp(val trackId: String, val stamp: String)
+
 @Dao
 abstract class LibraryDao {
     @Query("SELECT * FROM tracks") abstract fun observeTracks(): Flow<List<TrackEntity>>
@@ -129,12 +163,13 @@ abstract class LibraryDao {
 
 @Database(
     entities = [TrackEntity::class, LikeEntity::class, PlaylistEntity::class, PlaylistTrackEntity::class,
-        QueueItemEntity::class, PlaybackStateEntity::class, PlayStatEntity::class, LyricsEntity::class],
-    version = 2,
+        QueueItemEntity::class, PlaybackStateEntity::class, PlayStatEntity::class, LyricsEntity::class, AudioInfoEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class NanaDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao
+    abstract fun audioInfo(): AudioInfoDao
 }
 
 /** 1 → 2: new track columns for sorting and filtering. Existing rows keep every value; new columns start empty. */
@@ -145,5 +180,12 @@ val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
         db.execSQL("ALTER TABLE tracks ADD COLUMN trackNumber INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE tracks ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE tracks ADD COLUMN volume TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** 2 → 3 (Nana 0.14.0): a cache of what each audio file contains. No existing table is touched. */
+val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `audio_info` (`trackId` TEXT NOT NULL, `stamp` TEXT NOT NULL, `codec` TEXT NOT NULL, `profile` TEXT NOT NULL, `container` TEXT NOT NULL, `compression` TEXT NOT NULL, `quality` TEXT NOT NULL, `sampleRate` INTEGER NOT NULL, `bitDepth` INTEGER NOT NULL, `bitrate` INTEGER NOT NULL, `bitrateMode` TEXT NOT NULL, `channels` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `problem` TEXT NOT NULL, `scannedAt` INTEGER NOT NULL, PRIMARY KEY(`trackId`))""")
     }
 }
