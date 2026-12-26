@@ -10,6 +10,10 @@ plugins {
 // build is guest-only: the app shows that sign-in isn't set up and never pretends to sign in.
 if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
 
+// 4.16.1 draws RenderEffects and AGSL on SDK 35 (liquid glass tests). The widget motion test needs the older clock:
+// ./gradlew :app:testDebugUnitTest --tests app.Nana.WidgetMotionTest -Pnana.robolectric=4.13
+val robolectric = providers.gradleProperty("nana.robolectric").getOrElse("4.16.1")
+
 android {
     namespace = "app.Nana"
     compileSdk = 35
@@ -75,6 +79,7 @@ android {
                 // Robolectric's Conscrypt TLS server (Nana Party loopback tests) reflects into java.net on JDK 17.
                 it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
                 it.systemProperty("perf.label", System.getProperty("perf.label") ?: "run")
+                it.systemProperty("nana.robolectric", robolectric)
                 it.systemProperty("nana.film", System.getProperty("nana.film") ?: "0")
             }
         }
@@ -127,7 +132,7 @@ dependencies {
     implementation("androidx.metrics:metrics-performance:1.0.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.robolectric:robolectric:$robolectric")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
