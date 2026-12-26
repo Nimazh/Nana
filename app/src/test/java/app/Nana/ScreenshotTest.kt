@@ -23,7 +23,7 @@ import app.Nana.ui.theme.Nana
 import app.Nana.ui.theme.NanaTheme
 import app.Nana.ui.theme.*
 import com.github.takahirom.roborazzi.captureRoboImage
-import dev.chrisbanes.haze.haze
+import app.Nana.ui.glass.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
@@ -75,7 +75,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, rtl: Boolean = false, palette: NanaPalette = NanaPalette.Default, content: @Composable () -> Unit) {
         compose.setContent {
-            val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
+            val haze = rememberGlassBackdrop()
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn),
                 androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
@@ -106,8 +106,8 @@ class ScreenshotTest {
 
     @Composable
     private fun hazeMod(): Modifier {
-        val st = LocalGlass.current.state
-        return if (st != null) Modifier.haze(st, GlassStyle) else Modifier
+        val st = LocalGlass.current.backdrop
+        return if (st != null) Modifier.glassSource(st) else Modifier
     }
 
     private fun lyricsOf(t: Track) = t.lyricsAsset?.let { a -> ctx.assets.open(a).bufferedReader().use { LrcParser.parse(it.readText()) } }
@@ -374,7 +374,7 @@ class ScreenshotTest {
 
     private fun shotAsync(name: String, rtl: Boolean = false, palette: NanaPalette = NanaPalette.Default, content: @Composable () -> Unit) {
         compose.setContent {
-            val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
+            val haze = rememberGlassBackdrop()
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalGlass provides GlassConfig(if (glassOn) haze else null, glassOn),
                 androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,

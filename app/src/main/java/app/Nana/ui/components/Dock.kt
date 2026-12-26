@@ -15,8 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,7 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.Layout
@@ -38,7 +36,15 @@ import androidx.compose.ui.unit.*
 import app.Nana.R
 import app.Nana.ui.theme.Nana
 import app.Nana.ui.theme.LocalPalette
-import dev.chrisbanes.haze.hazeChild
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.draw.drawBehind
+import app.Nana.ui.glass.GlassPieces
+import app.Nana.ui.glass.GlassTone
+import app.Nana.ui.player.MotionMath
+import app.Nana.ui.player.MotionSpec
+import app.Nana.ui.player.PlayerMotion
+import app.Nana.ui.theme.legible
 import kotlin.math.max
 import kotlin.math.min
 
@@ -48,8 +54,8 @@ import kotlin.math.min
  *  - The mini-player is a bottom accessory: its own capsule above the bar while a track is loaded.
  *  - Scrolling down minimizes the bar to the selected tab's icon and moves the accessory inline (cover + play/pause).
  *    Scrolling up, reaching the top, or tapping the collapsed tab restores it.
- * All three pieces are one glass container: a single Haze area whose shape is the union of the pieces, so the
- * backdrop is captured once and blurred once. Geometry comes from one progress value read only in layout and draw.
+ * The glass itself is drawn by [GlassField] underneath: one surface for all pieces and for the player's capsule, so they
+ * can flow together. Geometry comes from one progress value read only in layout and draw.
  */
 
 /** Collapse state for the dock. Written by nested scroll; the dock animates toward it. */
@@ -127,33 +133,39 @@ internal class DockGeometry(val width: Float, val bar: Float, val small: Float, 
 
 private fun Rect.mirror(width: Float, rtl: Boolean) = if (!rtl) this else Rect(width - right, top, width - left, bottom)
 
-/** Union of the glass pieces as one shape: the single Haze area and the fallback fill both use it. */
-private class DockUnionShape(private val geometry: () -> DockGeometry?, private val progress: () -> Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val g = geometry() ?: return Outline.Rectangle(size.toRect())
-        val p = progress().coerceIn(0f, 1f)
-        val path = Path()
-        g.pieces(p).forEach { r ->
-            val m = r.mirror(size.width, layoutDirection == LayoutDirection.Rtl)
-            val rad = m.height / 2f
-            path.addRoundRect(RoundRect(m, CornerRadius(rad, rad)))
-        }
-        return Outline.Generic(path)
+/** Shared by the dock (which measures) and the glass field (which draws): where the pieces are, in root px. */
+@Stable
+class DockScene {
+    internal var geometry by mutableStateOf<DockGeometry?>(null)
+    internal var origin by mutableStateOf(Offset.Zero)
+    internal var progress: () -> Float = { 0f }
+    internal var alpha: () -> Float = { 1f }
+    internal var rtl = false
+
+    /** The dock's glass. While the player is out, its capsule is the player's own piece (2), drawn by [PlayerMotion]. */
+    internal fun fill(out: GlassPieces, player: PlayerMotion?) {
+        out.clear(0); out.clear(1); out.clear(2)
+        val g = geometry ?: return
+        val p = progress(); val out01 = player != null && player.engaged && !player.reduce
+        val q = if (out01) player!!.progress.value else 0f
+        val dy = MotionSpec.DOCK_SINK_DP * MotionMath.dockSink(q) * (player?.density?.density ?: 1f)
+        val fade = alpha() * MotionMath.dockFade(q)
+        fun put(i: Int, r: Rect, y: Float, a: Float) { val m = r.mirror(g.width, rtl); out.set(i, origin.x + m.left, origin.y + m.top + y, origin.x + m.right, origin.y + m.bottom + y, m.height / 2f, a) }
+        put(0, g.capsule(p), dy, fade); put(1, g.search(p), dy, fade)
+        if (g.hasAccessory && !out01) put(2, g.accessory(p), 0f, alpha())
     }
 }
 
-private fun DrawScope.piece(r: Rect, fill: Color?) {
-    val rad = r.height / 2f
-    if (fill != null) drawRoundRect(fill, r.topLeft, r.size, CornerRadius(rad, rad))
-    // Rim: brighter upper edge, darker lower edge, drawn in the piece's own height so it stays concentric.
-    val stroke = 1.dp.toPx()
-    val brush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.30f), 0.45f to Color.White.copy(alpha = 0.06f),
-        0.62f to Color.Black.copy(alpha = 0.10f), 1f to Color.Black.copy(alpha = 0.42f),
-        startY = r.top, endY = r.bottom,
-    )
-    val half = stroke / 2
-    drawRoundRect(brush, Offset(r.left + half, r.top + half), Size(r.width - stroke, r.height - stroke), CornerRadius(rad - half, rad - half), style = Stroke(stroke))
+/** All floating glass at the bottom of the screen, drawn once: dock pieces plus the player while it is still a capsule. */
+@Composable
+internal fun GlassField(scene: DockScene, player: PlayerMotion?, modifier: Modifier = Modifier) {
+    val renderer = app.Nana.ui.glass.rememberGlassRenderer()
+    val palette = app.Nana.ui.theme.LocalPaletteState.current
+    Spacer(modifier.drawBehind {
+        scene.fill(renderer.pieces, player)
+        player?.fillGlass(renderer.pieces, renderer.mood)
+        renderer.draw(this, palette.value)
+    })
 }
 
 /**
@@ -167,6 +179,8 @@ fun GlassDock(
     state: DockState,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    scene: DockScene = remember { DockScene() },
+    player: PlayerMotion? = null,
     accessory: (@Composable () -> Unit)? = null,
 ) {
     app.Nana.perf.TraceRecompose("Dock")
@@ -185,39 +199,34 @@ fun GlassDock(
         }
     }
     val p: () -> Float = { progress.value.coerceIn(0f, 1f) }
-    val cfg = LocalGlass.current
-    val live = cfg.blur && cfg.state != null && liveBlurSupported()
     val density = LocalDensity.current
     val hasAccessory = accessory != null
-    // Plain holder, not state: written in measure, read in draw and by the Haze shape in the same frame.
-    val holder = remember { arrayOfNulls<DockGeometry>(1) }
-    val shape = remember { DockUnionShape({ holder[0] }, p) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-
-    val fallback = LocalPalette.current.glassFallback
-    val glass = if (live) Modifier.hazeChild(cfg.state!!, shape, GlassStyle) else Modifier
+    // Plain holder for measuring; the scene's copy is state and changes only when the width or the accessory does.
+    val holder = remember { arrayOfNulls<DockGeometry>(1) }
+    scene.progress = p; scene.alpha = { alpha.value }; scene.rtl = rtl
+    // The dock's own pieces sink and fade when the player leaves; the capsule stays, it is the player.
+    val leaving = Modifier.graphicsLayer {
+        val q = if (player != null && player.engaged && !player.reduce) player.progress.value else 0f
+        translationY = MotionSpec.DOCK_SINK_DP.dp.toPx() * MotionMath.dockSink(q); this.alpha = MotionMath.dockFade(q)
+    }
     CompositionLocalProvider(LocalDockProgress provides p) {
         Layout(
             modifier = modifier
                 .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .graphicsLayer { this.alpha = alpha.value }
-                .then(glass)
-                .drawBehind {
-                    val g = holder[0] ?: return@drawBehind
-                    val pv = p()
-                    g.pieces(pv).forEach { piece(it.mirror(size.width, rtl), if (live) null else fallback) }
-                },
+                .onPlaced { scene.origin = it.positionInRoot() },
             content = {
-                Box(Modifier.layoutId("capsule")) { TabCapsule(current, onTab, collapsed, { state.expand() }, p) }
-                Box(Modifier.layoutId("search")) { SearchCircle(current == Tab.SEARCH, onSearch) }
+                Box(Modifier.layoutId("capsule").then(leaving)) { TabCapsule(current, onTab, collapsed, { state.expand() }, p) }
+                Box(Modifier.layoutId("search").then(leaving)) { SearchCircle(current == Tab.SEARCH, onSearch) }
                 if (accessory != null) Box(Modifier.layoutId("accessory"), propagateMinConstraints = true) { accessory() }
             },
         ) { measurables, constraints ->
             val cw = constraints.maxWidth.toFloat()
             val g = holder[0]?.takeIf { it.width == cw && it.hasAccessory == hasAccessory } ?: with(density) {
                 DockGeometry(cw, DockMetrics.BarHeight.toPx(), DockMetrics.Collapsed.toPx(), DockMetrics.AccessoryHeight.toPx(), DockMetrics.Gap.toPx(), hasAccessory)
-            }.also { holder[0] = it }
+            }.also { holder[0] = it; scene.geometry = it }
             val pv = p()
             val rects = mapOf("capsule" to g.capsule(pv), "search" to g.search(pv), "accessory" to g.accessory(pv))
             val placed = measurables.map { m ->
@@ -245,15 +254,32 @@ private fun SearchCircle(selected: Boolean, onSearch: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Box(Modifier.fillMaxSize().padding(DockMetrics.LensInset).drawBehind { lens(size) })
-        Icon(Tab.SEARCH.icon, null, tint = if (selected) Nana.Accent else Nana.Text, modifier = Modifier.size(24.dp))
+        Icon(Tab.SEARCH.icon, null, tint = if (selected) glassAccent() else Nana.Text, modifier = Modifier.size(24.dp))
     }
 }
 
-/** The quiet lens behind the selected tab: a clearer fill and a thin rim, concentric with its piece. */
+private val LensRim = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.40f), 0.5f to Color.White.copy(alpha = 0.10f), 1f to Color.White.copy(alpha = 0.24f))
+
+/** The clear lens behind the selected tab: a hint of fill and a bright rim, concentric with its piece. */
 private fun DrawScope.lens(size: Size, topLeft: Offset = Offset.Zero) {
-    val rad = size.height / 2f
-    drawRoundRect(Color.White.copy(alpha = 0.11f), topLeft, size, CornerRadius(rad, rad))
-    drawRoundRect(Color.White.copy(alpha = 0.16f), topLeft, size, CornerRadius(rad, rad), style = Stroke(1.dp.toPx()))
+    val rad = size.height / 2f; val line = 1.dp.toPx()
+    drawRoundRect(Color.White, topLeft, size, CornerRadius(rad, rad), alpha = GlassTone.LENS_FILL)
+    translate(topLeft.x, topLeft.y) { drawRoundRect(LensRim, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(rad - line / 2), style = Stroke(line)) }
+}
+
+/** Accent for icons on glass: the theme's accent, lightened only as far as 4.5:1 on the brightest glass needs. */
+@Composable
+internal fun glassAccent(): Color { val a = LocalPalette.current.accent; return remember(a) { legible(a, GlassTone.worst, 4.5) } }
+
+/** Shape of the travelling lens for its position [at] and the liquid [trail] behind it, in tab widths. */
+internal object LensMath {
+    const val MAX_STRETCH = 0.55f
+    fun left(at: Float, trail: Float) = at - (at - trail).coerceIn(0f, MAX_STRETCH)
+    fun right(at: Float, trail: Float) = at + 1f + (trail - at).coerceIn(0f, MAX_STRETCH)
+    /** Stretching thins it slightly: the liquid keeps its volume. */
+    fun squeeze(at: Float, trail: Float) = 0.10f * (kotlin.math.abs(at - trail) / MAX_STRETCH).coerceAtMost(1f)
+    /** Icons under the lens are magnified a little. */
+    fun magnify(tab: Int, at: Float) = 1f + 0.10f * (1f - kotlin.math.abs(tab - at)).coerceIn(0f, 1f)
 }
 
 private val CapsuleTabs = listOf(Tab.HOME, Tab.TRACKS, Tab.LIBRARY, Tab.SETTINGS)
@@ -275,12 +301,30 @@ val LocalTabPagerPosition = androidx.compose.runtime.staticCompositionLocalOf<((
 @Composable
 private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, onExpand: () -> Unit, p: () -> Float) {
     val selectedIndex = CapsuleTabs.indexOf(current).let { if (it < 0) -1 else it }
+    val still = app.Nana.ui.glass.LocalReduceMotion.current
     val lensIndex = remember { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
-    LaunchedEffect(selectedIndex) { if (selectedIndex >= 0) lensIndex.animateTo(selectedIndex.toFloat(), spring(stiffness = 520f, dampingRatio = Spring.DampingRatioNoBouncy)) }
+    LaunchedEffect(selectedIndex, still) { if (selectedIndex >= 0) { if (still) lensIndex.snapTo(selectedIndex.toFloat()) else lensIndex.animateTo(selectedIndex.toFloat(), spring(stiffness = 420f, dampingRatio = 0.82f)) } }
     val shown = if (selectedIndex >= 0) CapsuleTabs[selectedIndex] else Tab.HOME
     val pagerPosition = LocalTabPagerPosition.current
     val expandLabel = stringResource(R.string.cd_show_tabs, stringResource(shown.label))
     val inset = with(LocalDensity.current) { DockMetrics.LensInset.toPx() }
+    val lastTab = (CapsuleTabs.size - 1).toFloat()
+    val at: () -> Float = { pagerPosition?.invoke()?.coerceIn(0f, lastTab) ?: lensIndex.value }
+    // The tail of the lens is pulled along on a softer spring, like liquid rubber. It runs only while something moves,
+    // outside composition.
+    var trail by remember { mutableFloatStateOf(at()) }
+    val latestAt by rememberUpdatedState(at)
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        snapshotFlow { latestAt() }.collect {
+            var v = 0f; var last = -1L
+            while (kotlin.math.abs(latestAt() - trail) > 0.002f || kotlin.math.abs(v) > 0.02f) withFrameNanos { now ->
+                if (last > 0) { val dt = ((now - last) / 1e9f).coerceAtMost(0.034f) / 4f; repeat(4) { v += (260f * (latestAt() - trail) - 25f * v) * dt; trail += v * dt } }
+                last = now
+            }
+            trail = latestAt()
+        }
+    }
     Layout(
         modifier = Modifier
             .fillMaxSize()
@@ -294,16 +338,17 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
                 val pv = p()
                 val n = CapsuleTabs.size
                 val itemW = size.width / n
-                val at = pagerPosition?.invoke()?.coerceIn(0f, (n - 1).toFloat()) ?: lensIndex.value
-                val expanded = Rect(at * itemW + inset, inset, (at + 1) * itemW - inset, size.height - inset)
+                val x = at(); val tail = if (still) x else trail
+                val thin = LensMath.squeeze(x, tail) * size.height / 2f
+                val expanded = Rect((LensMath.left(x, tail) * itemW + inset).coerceAtLeast(inset), inset + thin, (LensMath.right(x, tail) * itemW - inset).coerceAtMost(size.width - inset), size.height - inset - thin)
                 val small = Rect(inset, inset, size.width - inset, size.height - inset)
                 val r = lerpRect(expanded, small, pv)
                 val left = if (layoutDirection == LayoutDirection.Rtl) size.width - r.right else r.left
                 lens(r.size, Offset(left, r.top))
             },
         content = {
-            CapsuleTabs.forEach { tab ->
-                TabItem(tab, tab == current, collapsed, { onTab(tab) }, p, isShownWhenCollapsed = tab == shown)
+            CapsuleTabs.forEachIndexed { i, tab ->
+                TabItem(tab, tab == current, collapsed, { onTab(tab) }, p, isShownWhenCollapsed = tab == shown) { if (still || selectedIndex < 0) 1f else LensMath.magnify(i, at()) }
             }
         },
     ) { measurables, constraints ->
@@ -323,10 +368,10 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
 }
 
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, collapsed: Boolean, onClick: () -> Unit, p: () -> Float, isShownWhenCollapsed: Boolean) {
+private fun TabItem(tab: Tab, selected: Boolean, collapsed: Boolean, onClick: () -> Unit, p: () -> Float, isShownWhenCollapsed: Boolean, magnify: () -> Float) {
     val label = stringResource(tab.label)
     // Only the selected icon carries the accent; labels stay white so they read over any backdrop.
-    val iconTint = if (selected) Nana.Accent else Nana.Text
+    val iconTint = if (selected) glassAccent() else Nana.Text
     val tint = Nana.Text
     Box(
         Modifier
@@ -336,7 +381,7 @@ private fun TabItem(tab: Tab, selected: Boolean, collapsed: Boolean, onClick: ()
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(tab.icon, null, tint = iconTint, modifier = Modifier.size(24.dp).graphicsLayer { translationY = p() * 8.dp.toPx() })
+            Icon(tab.icon, null, tint = iconTint, modifier = Modifier.size(24.dp).graphicsLayer { translationY = p() * 8.dp.toPx(); val k = magnify(); scaleX = k; scaleY = k })
             Text(
                 label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 3.dp).graphicsLayer { alpha = (1f - p() * 1.8f).coerceIn(0f, 1f) },

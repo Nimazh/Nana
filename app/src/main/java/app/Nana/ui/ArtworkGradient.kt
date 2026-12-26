@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
@@ -67,13 +68,23 @@ class NowPlayingBackdrop internal constructor(
     /** Current (animated) top color; for tests. */
     val currentTop: Color get() = top.value
 
-    fun draw(scope: DrawScope) = with(scope) {
+    private var fall: Brush? = null; private var glow: Brush? = null
+    private var made = Triple(Color.Unspecified, Color.Unspecified, Color.Unspecified); private var madeFor = androidx.compose.ui.geometry.Size.Unspecified
+
+    /** [alpha] and [from] (the card's top edge) move while the player opens; the brushes are made once per cover. */
+    fun draw(scope: DrawScope, alpha: Float = 1f, from: Float = 0f) = with(scope) {
+        if (alpha <= 0f) return@with
         val b = base.value
-        val t = top.value
-        drawRect(b)
-        if (t != b) {
-            drawRect(Brush.verticalGradient(0f to t, 0.65f to b, startY = 0f, endY = size.height))
-            drawRect(Brush.radialGradient(listOf(corner.value.copy(alpha = 0.45f), Color.Transparent), Offset(size.width * 0.9f, 0f), size.width * 0.75f))
+        val t = top.value; val c = corner.value
+        if (t != b && (made.first != t || made.second != c || made.third != b || madeFor != size)) {
+            fall = Brush.verticalGradient(0f to t, 0.65f to b, startY = 0f, endY = size.height)
+            glow = Brush.radialGradient(listOf(c.copy(alpha = 0.45f), Color.Transparent), Offset(size.width * 0.9f, 0f), size.width * 0.75f)
+            made = Triple(t, c, b); madeFor = size
+            app.Nana.perf.PerfTrace.hit("NowPlaying.brush")
+        }
+        translate(0f, from) {
+            drawRect(b, alpha = alpha)
+            if (t != b) { drawRect(fall!!, alpha = alpha); drawRect(glow!!, alpha = alpha) }
         }
         app.Nana.perf.PerfTrace.hit("NowPlaying.backdropDraw")
     }
@@ -86,8 +97,8 @@ fun rememberBackdrop(target: GradientColors, base: Color, reduceMotion: Boolean)
     val baseState = rememberUpdatedState(base)
     LaunchedEffect(target, reduceMotion) {
         if (reduceMotion) { top.snapTo(target.top); corner.snapTo(target.corner); return@LaunchedEffect }
-        launch { top.animateTo(target.top, tween(400)) }
-        launch { corner.animateTo(target.corner, tween(400)) }
+        launch { top.animateTo(target.top, tween(450, easing = androidx.compose.animation.core.EaseInOut)) }
+        launch { corner.animateTo(target.corner, tween(450, easing = androidx.compose.animation.core.EaseInOut)) }
     }
     return remember { NowPlayingBackdrop(top, corner, baseState) }
 }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import app.Nana.ui.theme.*
+import androidx.compose.ui.unit.dp
 import app.Nana.perf.PerformanceOverlay
 import app.Nana.perf.PerfStates
 import androidx.compose.ui.graphics.Color
@@ -43,10 +44,19 @@ import app.Nana.R
 import app.Nana.data.*
 import app.Nana.ui.components.*
 import app.Nana.ui.screens.*
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
+import app.Nana.ui.glass.*
+import app.Nana.ui.player.*
 import coil.imageLoader
 import coil.request.ImageRequest
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -135,10 +145,12 @@ fun playingFrom(queueIds: List<String>, lib: LibraryState, all: String, liked: S
     return queue
 }
 
-private const val COVER_KEY = "now-playing-cover"
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-private val CoverBounds = BoundsTransform { _, _ -> tween(280, easing = FastOutSlowInEasing) }
+/** The user asked Android for less transparency (Android 16 calls it "Reduce blur effects"). */
+@Composable
+fun systemReducesBlur(): Boolean {
+    val ctx = LocalContext.current
+    return remember { runCatching { Settings.Global.getInt(ctx.contentResolver, "disable_window_blurs", 0) == 1 }.getOrDefault(false) }
+}
 
 @Composable
 fun NanaRoot(vm: NanaViewModel, actions: ActivityActions) {
@@ -160,7 +172,6 @@ fun NanaRoot(vm: NanaViewModel, actions: ActivityActions) {
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     val ctx = LocalContext.current
@@ -170,8 +181,11 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val reduceMotion = prefs.reduceMotion || systemAnimationsOff()
     val autoGlass = remember { GlassDefaults.auto(ctx) }
-    val blur = (prefs.glassBlur ?: autoGlass) && liveBlurSupported()
-    val hazeState = remember { HazeState() }
+    val glassOn = (prefs.glassBlur ?: autoGlass) && !systemReducesBlur()
+    val backdrop = rememberGlassBackdrop()
+    val glass = remember(backdrop, glassOn) { GlassConfig(backdrop, glassOn) }
+    val motion = rememberPlayerMotion(LocalDensity.current, reduceMotion)
+    motion.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dockState = rememberDockState()
     val route = vm.stack.lastOrNull()
     // A new section or screen starts with the full bar.
@@ -189,110 +203,127 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
         if (hasTrack) { vm.nowPlayingOpen = true; vm.consumeNowPlayingRequest() }
         else { kotlinx.coroutines.delay(10_000); vm.consumeNowPlayingRequest() }
     }
-    // True once Now Playing has fully covered the app: the screens below stop drawing (no overdraw, no blur pass).
-    val covered = remember { mutableStateOf(false) }
-
-    LaunchedEffect(hasTrack) { if (!hasTrack) vm.nowPlayingOpen = false }
-    BackHandler(enabled = !vm.nowPlayingOpen && (vm.stack.size > 1 || vm.stack.lastOrNull() != Route.Home)) { vm.back() }
-    BackHandler(enabled = vm.nowPlayingOpen) { vm.nowPlayingOpen = false }
+    BackToTabs(vm)
     PerfStates(vm, dockState)
     val pagerState = rememberPagerState(initialPage = PagerTabs.indexOf(vm.activeTab).coerceAtLeast(0)) { PagerTabs.size }
     val pagerVisible = vm.stack.size == 1 && vm.stack.lastOrNull() in PagerRoutes
     val pagerPosition: (() -> Float)? = if (pagerVisible) remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } } else null
 
-    CompositionLocalProvider(LocalGlass provides GlassConfig(hazeState, blur), LocalTabPagerPosition provides pagerPosition) {
-        SharedTransitionLayout(Modifier.fillMaxSize().themedBackground()) {
+    val view = LocalView.current
+    val open = remember(vm) { { vm.nowPlayingOpen = true } }
+    CompositionLocalProvider(LocalGlass provides glass, LocalTabPagerPosition provides pagerPosition, LocalReduceMotion provides reduceMotion) {
+        Box(Modifier.fillMaxSize().themedBackground().onSizeChanged { motion.root = Size(it.width.toFloat(), it.height.toFloat()) }
+            .pointerInput(motion, view) { playerDrag(motion, view, { vm.canDragPlayer }) { vm.nowPlayingOpen = it } }) {
             AppChrome(
                 tab = vm.activeTab,
                 onTab = vm::selectTab,
                 miniTrack = if (hasTrack) current else null,
                 isPlaying = player.isPlaying,
-                onOpenNowPlaying = { vm.nowPlayingOpen = true },
+                onOpenNowPlaying = open,
                 onToggle = vm::togglePlay,
                 notice = notice,
                 onDismissNotice = vm::dismissNotice,
-                // The backdrop is only recorded for blurring when live blur is actually on.
-                contentModifier = if (blur) Modifier.haze(hazeState, GlassStyle) else Modifier,
+                // The backdrop is only recorded when there is live glass to show it.
+                contentModifier = if (glass.tier != GlassTier.SOLID) Modifier.glassSource(backdrop) else Modifier,
                 onSearch = vm::openSearch,
                 dockState = dockState,
                 reduceMotion = reduceMotion,
-                modifier = Modifier.graphicsLayer { alpha = if (covered.value) 0f else 1f },
+                motion = motion,
+                // Behind the open player nothing is drawn: no overdraw, no blur pass.
+                modifier = Modifier.graphicsLayer { alpha = if (motion.fullyOpen) 0f else 1f },
                 miniPlayer = { m ->
-                    AnimatedVisibility(
-                        visible = !vm.nowPlayingOpen,
-                        enter = fadeIn(tween(if (reduceMotion) 100 else 180, delayMillis = if (reduceMotion) 0 else 90)),
-                        exit = fadeOut(tween(if (reduceMotion) 100 else 120)),
-                    ) {
-                        val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
-                            rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
-                        )
-                        if (current != null) MiniPlayer(current, player.isPlaying, { vm.nowPlayingOpen = true }, vm::togglePlay, m, cover,
-                            previous = previousTrack, next = nextTrack, onSwipe = vm::skipItem, reduceMotion = reduceMotion)
-                    }
+                    if (current != null) MiniPlayer(current, player.isPlaying, open, vm::togglePlay, m, motion,
+                        previous = previousTrack, next = nextTrack, onSwipe = vm::skipItem, reduceMotion = reduceMotion)
                 },
             ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding, pagerState) }
-
-            // The cover grows from the mini-player into the large square (280 ms), then the controls fade in. One
-            // AnimatedVisibility drives it, so rapid taps or Back reverse it mid-flight; the player is never touched.
-            AnimatedVisibility(
-                visible = vm.nowPlayingOpen && current != null,
-                enter = if (reduceMotion) fadeIn(tween(120)) else fadeIn(tween(200)),
-                exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut(tween(220, delayMillis = 40)),
-            ) {
-                val t = current ?: return@AnimatedVisibility
-                val settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
-                SideEffect { covered.value = settled }
-                DisposableEffect(Unit) { onDispose { covered.value = false } }
-                val lyrics = rememberLyrics(t, vm::loadLyrics)
-                val cover = if (reduceMotion) Modifier else Modifier.sharedElement(
-                    rememberSharedContentState(COVER_KEY), this@AnimatedVisibility, boundsTransform = CoverBounds,
-                )
-                val controls = if (reduceMotion) Modifier else Modifier.animateEnterExit(
-                    enter = fadeIn(tween(180, delayMillis = 140)),
-                    exit = fadeOut(tween(90)),
-                )
-                val all = stringResource(R.string.np_source_all)
-                val likedName = stringResource(R.string.np_source_liked)
-                val queueName = stringResource(R.string.np_source_queue)
-                val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
-                // Backdrop: a soft gradient from the cover (default), plain black or the plain theme background.
-                val palette = LocalPalette.current
-                val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(t) else null
-                val base = if (prefs.playerBackground == PlayerBackground.PLAIN_BLACK) Color.Black else palette.bg
-                val target = when {
-                    prefs.playerBackground != PlayerBackground.ARTWORK_GRADIENT -> NowPlayingGradient.flat(base)
-                    swatches != null -> remember(swatches, base) { NowPlayingGradient.fromCover(swatches.first, swatches.second, base) }
-                    t.art == null -> remember(palette.accent, base) { NowPlayingGradient.fromAccent(palette.accent, base) }
-                    else -> null
-                }
-                val backdrop = rememberBackdrop(target ?: NowPlayingGradient.flat(base), base, reduceMotion)
-                NowPlayingScreen(
-                    track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
-                    backdrop = backdrop,
-                    actions = NowPlayingActions(
-                        onBack = { vm.nowPlayingOpen = false }, onLike = { vm.toggleLike(t) }, onToggle = vm::togglePlay,
-                        onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
-                        onQueue = { vm.queueOpen = true }, onLyrics = { vm.lyricsOpen = true }, onRepeat = vm::cycleRepeat,
-                        onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
-                        onSwipeTrack = vm::skipItem,
-                        onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
-                        onAddToPlaylist = { vm.pickerTrack = t },
-                        onSleepTimer = { vm.sleepOpen = true },
-                        onParty = { vm.partyOpen = true },
-                    ),
-                    partyLabel = partyLabel,
-                    coverModifier = cover,
-                    controlsModifier = controls,
-                    sourceLabel = source,
-                    previousTrack = previousTrack,
-                    nextTrack = nextTrack,
-                    reduceMotion = reduceMotion,
-                )
-            }
+            PlayerHost(vm, lib, player, if (hasTrack) current else null, prefs, motion, previousTrack, nextTrack, partyLabel, reduceMotion)
         }
     }
 
     Overlays(vm, lib, player, current, actions)
+}
+
+/** Its own scope: opening the player must not recompose the screens behind it. */
+@Composable
+private fun BackToTabs(vm: NanaViewModel) = BackHandler(enabled = !vm.nowPlayingOpen && (vm.stack.size > 1 || vm.stack.lastOrNull() != Route.Home)) { vm.back() }
+
+/** Connects the app's state with [PlayerMotion]: open flag, Back and its preview, haptics, and the player itself. */
+@Composable
+private fun PlayerHost(
+    vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, prefs: Prefs, motion: PlayerMotion,
+    previousTrack: Track?, nextTrack: Track?, partyLabel: String?, reduceMotion: Boolean,
+) {
+    val view = LocalView.current
+    LaunchedEffect(current == null) { if (current == null) { vm.nowPlayingOpen = false; motion.reset() } }
+    LaunchedEffect(vm.nowPlayingOpen) { if (current != null || !vm.nowPlayingOpen) motion.request(vm.nowPlayingOpen) }
+    LaunchedEffect(player.isPlaying, reduceMotion) { motion.playing(player.isPlaying || player.buffering && player.playWhenReady) }
+    LaunchedEffect(vm.lyricsOpen, vm.queueOpen) { motion.showPanel(if (vm.queueOpen) PlayerPanel.QUEUE else if (vm.lyricsOpen) PlayerPanel.LYRICS else PlayerPanel.NONE) }
+    LaunchedEffect(motion.engaged) { if (!motion.engaged) { vm.lyricsOpen = false; vm.queueOpen = false } }
+    DisposableEffect(view) {
+        motion.docked = { view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else android.view.HapticFeedbackConstants.CLOCK_TICK) }
+        onDispose { motion.docked = null }
+    }
+    // Android 14+ sends the swipe as it happens; older versions only the final Back, which closes on the spring.
+    PredictiveBackHandler(enabled = vm.nowPlayingOpen) { swipe ->
+        try {
+            val panel = vm.lyricsOpen || vm.queueOpen
+            swipe.collect { if (!panel) motion.preview(it.progress) }
+            if (panel) { vm.lyricsOpen = false; vm.queueOpen = false } else { vm.nowPlayingOpen = false; motion.release(false, 0f) }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            if (vm.nowPlayingOpen) motion.release(true, 0f)
+            throw c
+        }
+    }
+    val t = current ?: return
+    if (!motion.ready && !motion.engaged) return
+    if (android.os.Build.VERSION.SDK_INT >= 31) SideEffect { motion.screenRadius = view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f }
+    app.Nana.perf.TraceRecompose("NowPlaying.background")
+    val lyrics = rememberLyrics(t, vm::loadLyrics)
+    // The next song may have no words: the panel folds away instead of staying empty.
+    LaunchedEffect(t.id, lyrics == null) { if (vm.lyricsOpen && lyrics == null) { kotlinx.coroutines.delay(700); vm.lyricsOpen = false } }
+    val all = stringResource(R.string.np_source_all)
+    val likedName = stringResource(R.string.np_source_liked)
+    val queueName = stringResource(R.string.np_source_queue)
+    val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
+    // Backdrop: a soft gradient from the cover (default), plain black or the plain theme background.
+    val palette = LocalPalette.current
+    val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(t) else null
+    val base = if (prefs.playerBackground == PlayerBackground.PLAIN_BLACK) Color.Black else palette.bg
+    val target = when {
+        prefs.playerBackground != PlayerBackground.ARTWORK_GRADIENT -> NowPlayingGradient.flat(base)
+        swatches != null -> remember(swatches, base) { NowPlayingGradient.fromCover(swatches.first, swatches.second, base) }
+        t.art == null -> remember(palette.accent, base) { NowPlayingGradient.fromAccent(palette.accent, base) }
+        else -> null
+    }
+    val backdrop = rememberBackdrop(target ?: NowPlayingGradient.flat(base), base, reduceMotion)
+    val actions = remember(vm, t.id) { NowPlayingActions(
+        onBack = { vm.nowPlayingOpen = false }, onLike = { vm.toggleLike(t) }, onToggle = vm::togglePlay,
+        onPrevious = vm::previous, onNext = vm::next, onSeek = vm::seek, onShuffle = vm::toggleShuffle,
+        onQueue = { vm.lyricsOpen = false; vm.queueOpen = !vm.queueOpen }, onLyrics = { vm.queueOpen = false; vm.lyricsOpen = !vm.lyricsOpen }, onRepeat = vm::cycleRepeat,
+        onGoAlbum = { vm.nowPlayingOpen = false; vm.push(Route.AlbumDetail(t.albumKey)) },
+        onSwipeTrack = vm::skipItem,
+        onGoArtist = { vm.nowPlayingOpen = false; vm.push(Route.ArtistDetail(t.artist)) },
+        onAddToPlaylist = { vm.pickerTrack = t },
+        onSleepTimer = { vm.sleepOpen = true },
+        onParty = { vm.partyOpen = true },
+    ) }
+    NowPlayingScreen(
+        track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
+        backdrop = backdrop, actions = actions, partyLabel = partyLabel, motion = motion, sourceLabel = source,
+        previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion,
+        // Prepared under the finger, but placed (visible, touchable) only once the player is really on its way.
+        modifier = Modifier.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
+        panel = { which ->
+            if (which == PlayerPanel.QUEUE) QueueContent(player, vm::trackFor, QueueActions(vm::skipTo, vm::moveQueue, vm::removeFromQueue, vm::cycleRepeat, vm::toggleShuffle), Modifier.fillMaxSize().padding(top = 16.dp))
+            else lyrics?.let { l -> LyricsPanel(vm, t, l) }
+        },
+    )
+}
+
+@Composable
+private fun LyricsPanel(vm: NanaViewModel, t: Track, lyrics: Lyrics) {
+    val lp = vm.prefs.collectAsStateWithLifecycle().value?.lyrics ?: LyricsPrefs()
+    LyricsContent(t, lyrics, vm.position, lp.offsetMs, lp.size.scale, inPlayer = true)
 }
 
 @Composable
@@ -500,15 +531,6 @@ private fun detailActions(vm: NanaViewModel, tracks: List<Track>) = DetailAction
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 @Composable
 private fun Overlays(vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, actions: ActivityActions) {
-    if (vm.queueOpen) NanaSheet({ vm.queueOpen = false }) {
-        QueueContent(player, vm::trackFor, QueueActions(vm::skipTo, vm::moveQueue, vm::removeFromQueue, vm::cycleRepeat, vm::toggleShuffle),
-            Modifier.fillMaxHeight(0.82f).navigationBarsPadding())
-    }
-    if (vm.lyricsOpen && current != null) {
-        val lyrics = rememberLyrics(current, vm::loadLyrics)
-        val lp = vm.prefs.collectAsStateWithLifecycle().value?.lyrics ?: LyricsPrefs()
-        NanaSheet({ vm.lyricsOpen = false }) { lyrics?.let { LyricsContent(current, it, vm.position, lp.offsetMs, lp.size.scale) } }
-    }
     if (vm.partyOpen) {
         val ps by vm.partyState.collectAsStateWithLifecycle()
         val p = vm.party

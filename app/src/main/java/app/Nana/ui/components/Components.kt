@@ -38,53 +38,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.hazeChild
 import java.util.Locale
-
-// ---------- glass ----------
-
-data class GlassConfig(val state: HazeState?, val blur: Boolean)
-val LocalGlass = staticCompositionLocalOf { GlassConfig(null, false) }
-
-/** Live-blur style for the floating glass: neutral smoked black from the palette. Radius is constant, never animated. */
-val GlassStyle: HazeStyle
-    @Composable get() {
-        val tint = LocalPalette.current.glassTint
-        return remember(tint) { HazeStyle(tint = tint, blurRadius = 22.dp, noiseFactor = 0.02f) }
-    }
-
-private val RimOuter = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = 0.34f), 0.42f to Color.White.copy(alpha = 0.07f),
-    0.6f to Color.Black.copy(alpha = 0.10f), 1f to Color.Black.copy(alpha = 0.48f),
-)
-private val RimInner = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.3f to Color.Transparent)
-
-fun liveBlurSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-/**
- * Floating glass: localized backdrop blur with a blue-violet tint (or an opaque tinted fallback), a faint violet
- * ambience, a brighter upper rim and a darker lower edge. The only "optical" effect is the inner rim highlight;
- * nothing inside (text, icons, art) is distorted. Both modes have identical size, padding and hit targets.
- */
-@Composable
-fun Modifier.glass(shape: Shape): Modifier {
-    val cfg = LocalGlass.current
-    val state = cfg.state
-    val surface = if (cfg.blur && state != null && liveBlurSupported()) Modifier.hazeChild(state, shape, GlassStyle)
-        else Modifier.background(Nana.GlassFallback, shape)
-    return this.then(surface).glassRim(shape).clip(shape)
-}
-
-private fun Modifier.glassRim(shape: Shape): Modifier = this
-    .border(1.dp, RimOuter, shape)
-    .drawWithContent {
-        drawContent()
-        val inset = 1.5.dp.toPx()
-        val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2), layoutDirection, this)
-        translate(inset, inset) { drawOutline(outline, RimInner, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) }
-    }
 
 // ---------- helpers ----------
 
@@ -122,6 +76,8 @@ fun Artwork(
     /** Rendered size when it is fixed (list rows, mini-player). Lets Coil decode at that size and answer from the
      *  memory cache without first waiting for layout constraints, so recycled rows don't pop in a frame late. */
     sizeHint: Dp? = null,
+    /** Size of a decode that is already in memory (the mini-player's cover): shown until the sharp one has faded in. */
+    seedHint: Dp? = null,
 ) {
     // The fallback gradient is a plain background (no extra composables per row); the note glyph is only
     // composed when there is no usable cover, so a missing or unreadable cover still has a deliberate face.
@@ -133,7 +89,11 @@ fun Artwork(
             val ctx = LocalContext.current
             val px = sizeHint?.let { with(LocalDensity.current) { it.roundToPx() } }
             val model = remember(art, px) {
-                if (px == null) artModel(art) else ImageRequest.Builder(ctx).data(artModel(art)).size(px).build()
+                if (px == null) artModel(art) else ImageRequest.Builder(ctx).data(artModel(art)).size(px).apply { if (seedHint != null) crossfade(120) }.build()
+            }
+            if (seedHint != null) {
+                val small = with(LocalDensity.current) { seedHint.roundToPx() }
+                AsyncImage(remember(art, small) { ImageRequest.Builder(ctx).data(artModel(art)).size(small).build() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             AsyncImage(model = model, contentDescription = contentDescription, modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop, onError = { failed = true })

@@ -176,19 +176,22 @@ private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>, offsetMs: Int = 0, scale: Float = 1f) {
+fun LyricsContent(track: Track, lyrics: Lyrics, position: StateFlow<Long>, offsetMs: Int = 0, scale: Float = 1f,
+    /** Inside the player the title is already on screen, so only the words are shown. */
+    inPlayer: Boolean = false) {
     val pos by position.collectAsStateWithLifecycle()
     // A positive offset shows each line later.
     val idx = if (lyrics.synced) LrcParser.currentIndex(lyrics.lines, pos - offsetMs) else -1
     val lineStyle = MaterialTheme.typography.titleMedium.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) }
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).padding(horizontal = 24.dp)) {
-        Text(stringResource(R.string.lyrics_title), style = MaterialTheme.typography.titleLarge, color = Nana.Text, modifier = Modifier.semantics { heading() })
+    Column(if (inPlayer) Modifier.fillMaxSize().padding(horizontal = 22.dp) else Modifier.fillMaxWidth().fillMaxHeight(0.8f).padding(horizontal = 24.dp)) {
+        if (inPlayer) { if (!lyrics.synced) Text(stringResource(R.string.lyrics_unsynced), style = MaterialTheme.typography.bodySmall, color = Nana.Muted, modifier = Modifier.padding(top = 16.dp)) }
+        else { Text(stringResource(R.string.lyrics_title), style = MaterialTheme.typography.titleLarge, color = Nana.Text, modifier = Modifier.semantics { heading() })
         Text(track.title + " · " + track.artist + if (!lyrics.synced) " · " + stringResource(R.string.lyrics_unsynced) else "",
             style = MaterialTheme.typography.bodySmall, color = Nana.Muted, maxLines = 2)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(16.dp)) }
         val state = rememberLazyListState()
         LaunchedEffect(idx) { if (idx > 1) state.animateScrollToItem(idx - 1) }
-        LazyColumn(state = state, modifier = Modifier.weight(1f)) {
+        LazyColumn(state = state, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = if (inPlayer) 18.dp else 0.dp)) {
             itemsIndexed(lyrics.lines) { i, line ->
                 Text(line.text.ifBlank { "♪" }, style = lineStyle,
                     fontWeight = if (i == idx) FontWeight.SemiBold else FontWeight.Normal,

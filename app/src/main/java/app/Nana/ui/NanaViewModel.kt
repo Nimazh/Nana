@@ -428,6 +428,10 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
     val overlayOpen: Boolean
         get() = nowPlayingOpen || queueOpen || lyricsOpen || actionTarget != null || dialog != null || sleepOpen || partyOpen || pickerTrack != null || pickerTracks.isNotEmpty()
 
+    /** Sheets and dialogs over the player keep their own gestures. */
+    val canDragPlayer: Boolean
+        get() = actionTarget == null && dialog == null && !sleepOpen && !partyOpen && pickerTrack == null && pickerTracks.isEmpty()
+
     fun selectTab(t: Tab) {
         editingPlaylist = null
         searchAutoFocus = false

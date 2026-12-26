@@ -242,6 +242,9 @@ object GlassDefaults {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return false
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
         if (am?.isLowRamDevice == true) return false
-        return android.os.Build.VERSION.MEDIA_PERFORMANCE_CLASS >= android.os.Build.VERSION_CODES.S
+        if (android.os.Build.VERSION.MEDIA_PERFORMANCE_CLASS >= android.os.Build.VERSION_CODES.S) return true
+        // Many capable phones never declare a performance class: from Android 13, about 6 GB of memory is enough.
+        val memory = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }.totalMem
+        return android.os.Build.VERSION.SDK_INT >= 33 && memory >= 5_200_000_000L
     }
 }

@@ -123,9 +123,9 @@
     <string name="settings_demo_body">Sample songs and artwork made for Nana. Kept separate from your music.</string>
     <string name="settings_reduce_motion">Reduce motion</string>
     <string name="settings_reduce_motion_body">Replaces the cover transition with a short fade. Nana also follows the system animation setting.</string>
-    <string name="settings_glass">Glass blur</string>
-    <string name="settings_glass_body">Live blur behind the navigation and mini-player. Off uses a solid tinted surface with the same layout.</string>
-    <string name="settings_glass_unsupported">Live blur needs Android 12 or later; a solid tinted surface is used instead.</string>
+    <string name="settings_glass">Liquid glass</string>
+    <string name="settings_glass_body">The tab bar and mini-player bend and blur what is behind them. Off uses solid tinted surfaces with the same shapes and motion.</string>
+    <string name="settings_glass_unsupported">Live glass needs Android 12 or later. Solid tinted surfaces are used instead.</string>
     <string name="settings_about">About</string>
     <string name="settings_privacy">No accounts, ads, analytics or cloud. Your music, likes and playlists stay on this device.</string>
     <string name="settings_credits">Demo music was synthesized for Nana. Demo artwork was AI-generated for Nana. Typeface: Plus Jakarta Sans (SIL Open Font License 1.1).</string>
@@ -194,7 +194,7 @@
     <string name="np_no_lyrics">No lyrics for this song. Attach a .lrc or .txt file from the song\'s menu in your library.</string>
     <string name="cd_add_playlist">Add to playlist</string>
     <string name="settings_appearance">Appearance</string>
-    <string name="settings_glass_auto">Live blur behind the tab bar and mini-player. Not set yet, so this phone\'s default is used (%1$s).</string>
+    <string name="settings_glass_auto">The tab bar and mini-player bend and blur what is behind them. Not set yet, so this phone\'s default is used (%1$s).</string>
     <string name="settings_accent">Accent</string>
     <string name="settings_hue">Custom hue</string>
     <string name="settings_background">Background</string>

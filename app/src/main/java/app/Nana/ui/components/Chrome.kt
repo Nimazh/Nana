@@ -34,6 +34,12 @@ import app.Nana.data.Track
 import app.Nana.ui.theme.Nana
 import app.Nana.ui.theme.themedBackground
 import app.Nana.ui.theme.LocalPalette
+import app.Nana.ui.glass.*
+import app.Nana.ui.player.*
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.delay
 
 enum class Tab(val icon: ImageVector, val label: Int) {
@@ -60,7 +66,8 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    coverModifier: Modifier = Modifier,
+    /** Hands its places to the player that grows out of it, and hides behind it. */
+    motion: PlayerMotion? = null,
     previous: Track? = null,
     next: Track? = null,
     /** Swipe the cover and title: left = next, right = previous. Null disables it (e.g. screenshots). */
@@ -68,9 +75,14 @@ fun MiniPlayer(
     reduceMotion: Boolean = false,
 ) {
     val progress = LocalDockProgress.current
+    // Reports a place only while the capsule rests in the dock: the player never chases a moving start.
+    fun spot(set: PlayerMotion.(Rect) -> Unit) = if (motion == null) Modifier else Modifier.onPlaced { if (!motion.engaged) motion.set(it.boundsInRoot()) }
+    fun fading(f: (Float) -> Float) = if (motion == null) Modifier else Modifier.graphicsLayer { alpha = if (motion.engaged && !motion.reduce) f(motion.progress.value) else 1f }
+    if (motion != null) SideEffect { motion.miniArtistAlpha = { (1f - progress() * 2f).coerceIn(0f, 1f) } }
     Row(
         modifier
             .fillMaxSize()
+            .then(spot { pill = it })
             .clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.cd_open_now_playing), onClick = onOpen)
             .padding(start = 8.dp, end = 4.dp),
@@ -79,16 +91,18 @@ fun MiniPlayer(
         // Cover and title swipe together (the play button stays put); the pill clips the neighbour as it slides in.
         TrackSwipe(track, previous, next, onSwipe ?: {}, Modifier.weight(1f).fillMaxHeight(), enabled = onSwipe != null, reduceMotion = reduceMotion) { t, isCurrent ->
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(t.art, t.id, (if (isCurrent) coverModifier else Modifier).size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
+                // The flying cover starts exactly here, at this size, from the same decoded picture.
+                Artwork(t.art, t.id, (if (isCurrent) spot { miniCover = it }.then(fading { 0f }) else Modifier).size(40.dp), CircleShape, iconSize = 18.dp, sizeHint = 40.dp)
                 // The title always stays visible. As the bar minimizes only the artist fades out, and the title slides to the
                 // vertical centre. Both read the dock progress in layout/draw only, so the animation never recomposes this.
                 Layout(
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp).then(fading(MotionMath::miniText)),
                     content = {
-                        Text(t.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = if (isCurrent) spot { miniTitle = it } else Modifier)
                         Text(
                             t.artist, style = MaterialTheme.typography.bodySmall, color = Nana.GlassSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
+                            modifier = (if (isCurrent) spot { miniArtist = it } else Modifier).graphicsLayer { alpha = (1f - progress() * 2f).coerceIn(0f, 1f) },
                         )
                     },
                 ) { measurables, constraints ->
@@ -105,21 +119,21 @@ fun MiniPlayer(
                 }
             }
         }
-        IconButtonPlain(
-            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
-            onClick = onToggle,
-        )
+        val press = rememberGlassPress()
+        PulseOnChange(isPlaying, press)
+        // Clear until touched: a resting disc here would be glass on glass on glass.
+        GlassButton(stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play), onToggle, fading(MotionMath::miniControls), disc = 42.dp, discAtRest = 0f, press = press) {
+            PlayPauseGlyph(isPlaying, Nana.Text, 26.dp)
+        }
     }
 }
 
-/** 48 dp icon button without a fill, for the accessory. */
+/** A small pulse of the disc whenever [value] changes (not on first show). */
 @Composable
-fun IconButtonPlain(icon: ImageVector, contentDescription: String, onClick: () -> Unit, tint: Color = Nana.Text, size: Dp = 48.dp, iconSize: Dp = 26.dp) {
-    Box(
-        Modifier.size(size).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(iconSize)) }
+fun PulseOnChange(value: Boolean, press: GlassPress) {
+    val still = LocalReduceMotion.current
+    var before by remember { mutableStateOf(value) }
+    LaunchedEffect(value) { if (before != value) { before = value; if (!still) press.bump() } }
 }
 
 data class Notice(val text: String, val id: Long = System.nanoTime())
@@ -137,7 +151,7 @@ fun NoticePill(notice: Notice?, onDismiss: () -> Unit, modifier: Modifier = Modi
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(18.dp))
+                .glass(18.dp)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
@@ -167,8 +181,11 @@ fun AppChrome(
     onSearch: () -> Unit = { onTab(Tab.SEARCH) },
     dockState: DockState = rememberDockState(),
     reduceMotion: Boolean = false,
+    /** The player that opens out of the mini-player; null in still pictures. */
+    motion: PlayerMotion? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    app.Nana.perf.TraceRecompose("Root.chrome")
     val hasMini = miniTrack != null
     val density = LocalDensity.current
     val scroll = remember(dockState, density) { dockState.connection(density) }
@@ -176,12 +193,16 @@ fun AppChrome(
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Reserve the expanded height in both states: the list never re-lays out when the bar minimizes.
         val reserve = bottomInset + chromeReserve(hasMini)
-        Box(contentModifier.fillMaxSize().nestedScroll(scroll)) {
+        // Steps back while the player comes forward: smaller, rounder, dimmer. [contentModifier] wraps this, so the glass
+        // sees the content exactly as it looks.
+        Box(contentModifier.fillMaxSize().behindPlayer(motion).nestedScroll(scroll)) {
             content(PaddingValues(bottom = reserve))
         }
         // Scroll edge effect: content fades toward midnight as it passes under the dock, so labels stay legible
         // over bright artwork. A static gradient: drawn once, nothing animates.
         ScrollEdgeBox(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(reserve + 12.dp))
+        val scene = remember { DockScene() }
+        GlassField(scene, motion, Modifier.fillMaxSize())
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -194,7 +215,7 @@ fun AppChrome(
             NoticePill(notice, onDismissNotice, Modifier.padding(bottom = 10.dp))
             GlassDock(
                 current = tab, onTab = { dockState.expand(); onTab(it) }, onSearch = { dockState.expand(); onSearch() },
-                state = dockState, reduceMotion = reduceMotion,
+                state = dockState, reduceMotion = reduceMotion, scene = scene, player = motion,
                 accessory = if (miniTrack == null) null else {
                     {
                         if (miniPlayer != null) miniPlayer(Modifier)
@@ -204,6 +225,16 @@ fun AppChrome(
             )
         }
     }
+}
+
+private fun Modifier.behindPlayer(m: PlayerMotion?): Modifier = if (m == null) this else this.graphicsLayer {
+    val p = if (m.engaged && !m.reduce) m.progress.value.coerceIn(0f, 1f) else 0f
+    val k = MotionMath.depth(p); scaleX = k; scaleY = k
+    if (p > 0f) { shape = RoundedCornerShape(MotionSpec.DEPTH_RADIUS_DP.dp.toPx() * MotionMath.window(0f, 0.3f, p)); clip = true } else clip = false
+}.drawWithContent {
+    drawContent()
+    val p = if (m.engaged && !m.reduce) m.progress.value else 0f
+    if (p > 0f) drawRect(Color.Black, alpha = MotionMath.scrim(p))
 }
 
 /** Its own scope, so a theme change redraws the edge without recomposing the chrome around it. */
