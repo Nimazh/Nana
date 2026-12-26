@@ -36,6 +36,8 @@ class PlaybackClockTest {
     }
 
     @Test fun seekSpeedAndSongChangesSetTheClockAtOnce() = connected { _, conn, c ->
+        // The restored song becomes seekable a moment after the controller connects.
+        val end = System.currentTimeMillis() + 4_000; while (!conn.state.value.canSeek && System.currentTimeMillis() < end) idle(10)
         assertEquals(20_000.0, conn.clock.value.at(SystemClock.elapsedRealtime()).toDouble(), 50.0); assertFalse(conn.clock.value.advancing); assertTrue(conn.state.value.canSeek)
         conn.seekTo(41_250); assertEquals("in the same moment", 41_250L, conn.clock.value.positionMs); idle(300); assertEquals("and confirmed", 41_250L, conn.clock.value.positionMs); assertFalse("still paused", conn.state.value.playWhenReady)
         conn.seekTo(-5); assertEquals(0L, conn.clock.value.positionMs)
