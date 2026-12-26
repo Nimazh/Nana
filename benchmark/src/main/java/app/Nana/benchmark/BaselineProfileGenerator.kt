@@ -25,6 +25,7 @@ class BaselineProfileGenerator {
         toggleNowPlaying(times = 2)
         playerDragDismiss(times = 1)
         lyricsPanel(times = 1)
+        queuePanel(times = 1)
         collapseExpandDock(times = 2)
         switchTabs(rounds = 1)
     }

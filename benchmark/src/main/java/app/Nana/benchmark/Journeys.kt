@@ -148,3 +148,32 @@ fun MacrobenchmarkScope.playerDragDismiss(times: Int = 3) = repeat(times) {
 
 /** 0.12.0: lyrics unfold and fold, the cover flies to the top bar and back. The demo library's first songs have words. */
 fun MacrobenchmarkScope.lyricsPanel(times: Int = 4) { if (!openNowPlaying()) return; repeat(times * 2) { device.findObject(By.desc("Lyrics"))?.click(); device.waitForIdle() }; device.pressBack(); device.waitForIdle() }
+
+// ---- 0.13.0 ----
+
+/** The demo library alone, with its one song that has timed words playing. */
+fun MacrobenchmarkScope.playSongWithLyrics(glass: Boolean) {
+    launch(glass, tracks = 0); openLibrary()
+    device.wait(Until.hasObject(By.text("Low Tide Letters")), WAIT); device.findObject(By.text("Low Tide Letters"))?.click()
+    device.wait(Until.hasObject(By.desc("Pause")), WAIT); device.waitForIdle()
+}
+fun MacrobenchmarkScope.openLyrics() { if (openNowPlaying()) { device.waitForIdle(); device.findObject(By.desc("Lyrics"))?.click(); device.waitForIdle() } }
+
+/** Taps and Back while the spring is still moving. No waiting for idle: that is the point. */
+fun MacrobenchmarkScope.interruptPlayer(times: Int = 10) = repeat(times) {
+    val x = device.displayWidth / 2; val mini = device.findObject(By.clickable(true).hasChild(By.desc("Pause")))?.visibleBounds ?: return@repeat
+    device.click(mini.left + mini.width() / 3, mini.centerY()); Thread.sleep(90); device.pressBack(); Thread.sleep(110)
+    device.swipe(x, device.displayHeight / 2, x, device.displayHeight / 8, 6); Thread.sleep(60); device.pressBack(); device.waitForIdle()
+}
+/** Slow drag past the line. */
+fun MacrobenchmarkScope.slowDrag(times: Int = 3) = repeat(times) { if (!openNowPlaying()) return; device.waitForIdle(); val x = device.displayWidth / 2; device.swipe(x, device.displayHeight / 14, x, device.displayHeight * 7 / 10, 160); device.waitForIdle() }
+/** Hard flicks: the landing is where a frame is most easily lost. */
+fun MacrobenchmarkScope.flingClose(times: Int = 6) = repeat(times) { if (!openNowPlaying()) return; device.waitForIdle(); val x = device.displayWidth / 2; device.swipe(x, device.displayHeight / 14, x, device.displayHeight * 4 / 10, 5); device.waitForIdle() }
+/** Follows the words for [seconds]; repeat-one keeps the short demo song going. */
+fun MacrobenchmarkScope.followLyrics(seconds: Int) { openLyrics(); repeat(2) { device.findObject(By.desc("Repeat"))?.click(); device.waitForIdle(500) }; Thread.sleep(seconds * 1000L) }
+/** Reads on, returns with the button, reads on again and waits for the automatic return. */
+fun MacrobenchmarkScope.readLyrics(times: Int = 3) { openLyrics(); val x = device.displayWidth / 2; val h = device.displayHeight; repeat(times) { device.swipe(x, h / 2, x, h / 4, 14); device.wait(Until.hasObject(By.text("Return to current line")), 1_000); device.findObject(By.text("Return to current line"))?.click(); Thread.sleep(600); device.swipe(x, h / 4, x, h / 2, 14); Thread.sleep(5_000) } }
+/** Taps lines that are on screen. */
+fun MacrobenchmarkScope.tapLyrics(rounds: Int = 4) { openLyrics(); repeat(rounds) { for (line in listOf("Every line a little brighter", "Salt on paper, ink on stone", "Folded small and carried home")) { device.findObject(By.text(line))?.click(); Thread.sleep(500) } } }
+fun MacrobenchmarkScope.skipWithLyrics(times: Int = 8) { openLyrics(); repeat(times) { device.findObject(By.desc(if (it % 2 == 0) "Next" else "Previous"))?.click(); Thread.sleep(450) } }
+fun MacrobenchmarkScope.queuePanel(times: Int = 4) { if (!openNowPlaying()) return; repeat(times) { device.findObject(By.desc("Queue"))?.click(); device.waitForIdle(); device.pressBack(); device.waitForIdle() } }

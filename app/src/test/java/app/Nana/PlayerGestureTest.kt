@@ -94,10 +94,17 @@ class PlayerGestureTest {
     @Test fun closingLandsSoftlyAndRebounds() {
         start(); open(); k.back(); val dip = ArrayList<Float>(); val squash = ArrayList<Float>(); var gone = -1; val pieces = app.Nana.ui.glass.GlassPieces(); val mood = app.Nana.ui.glass.GlassMood(); var merged = 0f
         for (i in 0 until 80) { k.frame(); dip += m.dipY() / 2f; squash += m.squashY(); if (m.dipY() > 1f) { m.fillGlass(pieces, mood); merged = maxOf(merged, mood.merge) }; if (!m.engaged && gone < 0) gone = i }
+        assertEquals("the cover lands where it started", m.miniCover.center.y, m.coverY(), 0.5f)
         val calm = dip.indexOfLast { it > 0.25f } + 1
         println("MOTION close: dip ${"%.1f".format(dip.max())} dp, compression ${"%.1f".format((1 - squash.min()) * 100)} %, touches after ${dip.indexOfFirst { it > 0f } * 16} ms, calm after ${calm * 16} ms, handed over after ${gone * 16} ms, drop radius ${"%.0f".format(merged / 2)} dp")
         assertTrue("${dip.max()}", dip.max() in 4f..7f); assertTrue("${squash.min()}", 1f - squash.min() in 0.02f..0.04f); assertTrue("$calm", calm * 16 in 200..480); assertTrue(gone in 1..40)
         assertTrue("glass flows together on contact", merged > 30f); assertEquals(0f, m.dipY(), 0f); assertEquals(1f, m.squashY(), 0f); assertFalse(m.engaged); end()
+    }
+
+    /** Places are measured against the card itself: a press or a landing may not bend them. */
+    @Test fun placesAreTheSameHoweverThePlayerWasOpened() {
+        start(); open(); val a = listOf(m.cover, m.title, m.trackRow, m.thumb, m.seek); k.back(); k.frames(90)
+        down(m.pill.center); k.frames(6); up(); k.frames(90); if (!m.engaged) { open() }; assertEquals(a, listOf(m.cover, m.title, m.trackRow, m.thumb, m.seek)); assertEquals(0f, (m.root.width / 2f - m.cover.center.x), 1f); end()
     }
 
     @Test fun theCapsuleGivesWayUnderTheFingerAtOnce() {
@@ -146,6 +153,11 @@ class PlayerGestureTest {
     @Test fun reducedMotionIsAPlainShortFade() {
         start(reduce = true); k.tapMini(); k.frames(5); val p = m.progress.value; assertTrue("$p", p in 0.05f..0.98f); assertFalse("no window, no flight", m.clips); assertEquals(m.cover.width, m.coverSide, 0.01f)
         k.frames(10); assertEquals("done within about 150 ms", 1f, m.progress.value, 0f); k.back(); k.frames(14); assertFalse(m.engaged); end()
+    }
+
+    @Test fun removeAnimationsSwitchesAtOnce() {
+        android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<NanaApplication>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        start(); assertTrue(m.instant); k.tapMini(); k.frames(3); assertEquals(1f, m.progress.value, 0f); assertTrue(k.isOpen()); assertEquals(m.cover.width, m.coverSide, 0.01f); k.back(); k.frames(4); assertFalse(m.engaged); assertFalse(k.isOpen()); end()
     }
 
     @Test fun rightToLeftMirrorsPlacesButNotGestures() {

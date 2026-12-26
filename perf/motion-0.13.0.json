@@ -1,0 +1,9 @@
+{"open":{"NowPlaying.body":[1,0],"Seek":[1,0],"NowPlaying.background":[1,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":88},
+"drag":{"NowPlaying.body":[0,0],"Seek":[0,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":17},
+"lyricsOpen":{"NowPlaying.body":[1,0],"Seek":[0,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[1,0],"Lyrics.line":[5,0],"content.redraw":[0,0],"jvmKbPerFrame":102},
+"lyricsNextLine":{"NowPlaying.body":[0,0],"Seek":[1,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[1,0],"Lyrics.line":[5,2],"content.redraw":[0,0],"jvmKbPerFrame":13},
+"lyricsPlayingSameLine":{"NowPlaying.body":[0,0],"Seek":[1,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":3},
+"lyricsSeekBack":{"NowPlaying.body":[0,0],"Seek":[1,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[1,0],"Lyrics.line":[7,0],"content.redraw":[0,0],"jvmKbPerFrame":13},
+"lyricsToQueue":{"NowPlaying.body":[1,0],"Seek":[0,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":93},
+"flingClose":{"NowPlaying.body":[0,0],"Seek":[0,0],"NowPlaying.background":[0,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":27},
+"interruptedOpen":{"NowPlaying.body":[1,0],"Seek":[1,0],"NowPlaying.background":[1,0],"Dock":[0,0],"Root.chrome":[0,0],"Lyrics.list":[0,0],"Lyrics.line":[0,0],"content.redraw":[0,0],"jvmKbPerFrame":22}}

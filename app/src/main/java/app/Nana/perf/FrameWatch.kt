@@ -53,7 +53,7 @@ class FrameWatch(private val activity: Activity) {
     fun stop() { val t = thread ?: return; runCatching { activity.window.removeOnFrameMetricsAvailableListener(listener) }; t.quitSafely(); thread = null; name = null; if (current === this) current = null }
 
     private fun begin(n: String) { synchronized(this) { frames = 0; late = 0 }; name = n }
-    private fun end() { name = null; val (f, l) = synchronized(this) { frames to late }; GlassQuality.report(f, l) }
+    private fun end() { val n = name; name = null; val (f, l) = synchronized(this) { frames to late }; if (n?.startsWith("player") == true) GlassQuality.report(f, l) }
 
     companion object {
         val journeys = java.util.concurrent.ConcurrentHashMap<String, Journey>()

@@ -108,7 +108,7 @@ fun PerformanceOverlay(vm: NanaViewModel, onShare: (String) -> Unit = {}, onClos
                     style = MaterialTheme.typography.bodySmall, color = if (n > 0 && j * 100 > n * 5) p.accent else Color.White)
             }
             FrameWatch.journeys.toSortedMap().forEach { (k, j) ->
-                Text("$k  P50 ${"%.1f".format(Locale.ROOT, j.total.percentile(50f))}  P95 ${"%.1f".format(Locale.ROOT, j.total.percentile(95f))}  P99 ${"%.1f".format(Locale.ROOT, j.total.percentile(99f))} ms  late ${j.total.late}/${j.total.frames}".also { rows.size },
+                Text("$k  P50 ${"%.1f".format(Locale.ROOT, j.total.percentile(50f))}  P95 ${"%.1f".format(Locale.ROOT, j.total.percentile(95f))}  P99 ${"%.1f".format(Locale.ROOT, j.total.percentile(99f))} ms  late ${j.total.late}/${j.total.frames}",
                     style = MaterialTheme.typography.bodySmall, color = Color.White)
             }
             Text(stringResource(R.string.perf_share), style = MaterialTheme.typography.labelLarge, color = p.accent,

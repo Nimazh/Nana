@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
             if (i.getBooleanExtra("nana.skipOnboarding", false)) prefs.finishOnboarding(permissionAsked = false)
             // A large library for the fling journey without needing the tester's own music (benchmark builds only).
             val n = i.getIntExtra("nana.syntheticTracks", 0)
+            if (n == 0 && i.hasExtra("nana.syntheticTracks")) (application as NanaApplication).container.repository.replaceDeviceTracks(emptyList())
             if (n > 0) {
                 val c = (application as NanaApplication).container
                 val demo = c.repository.demoTracks

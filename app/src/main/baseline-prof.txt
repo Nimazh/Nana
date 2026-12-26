@@ -10,3 +10,9 @@ HSPLandroidx/compose/animation/core/FloatSpringSpec**->**(**)**
 HSPLandroidx/compose/ui/graphics/layer/**->**(**)**
 HSPLandroidx/compose/foundation/gestures/DragGestureDetectorKt**->**(**)**
 HSPLandroidx/compose/ui/input/pointer/util/VelocityTracker**->**(**)**
+# 0.13.0: lyrics (lazy list scrolling, text layout and drawing, gesture detection).
+HSPLandroidx/compose/foundation/lazy/**->**(**)**
+HSPLandroidx/compose/foundation/gestures/**->**(**)**
+HSPLandroidx/compose/ui/text/TextPainter**->**(**)**
+HSPLandroidx/compose/ui/text/AndroidParagraph**->**(**)**
+HSPLandroidx/compose/animation/core/AnimateAsStateKt**->**(**)**

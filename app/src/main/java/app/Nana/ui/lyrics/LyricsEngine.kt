@@ -94,7 +94,7 @@ class LyricsGlide(val list: LazyListState) {
     suspend fun jump(index: Int, half: Float) { gliding = true; try { velocity = 0f; list.scrollToItem(index); list.scroll { scrollBy(left(index, half)) } } finally { gliding = false } }
 
     suspend fun to(index: Int, half: Float, stiffness: Float) {
-        gliding = true
+        gliding = true; app.Nana.perf.FrameWatch.motion("lyrics scroll")
         try {
             // A far seek starts a few lines away: long lists are never flown through.
             val items = list.layoutInfo.visibleItemsInfo
@@ -115,7 +115,7 @@ class LyricsGlide(val list: LazyListState) {
                 }
             }
             velocity = 0f
-        } finally { gliding = false }
+        } finally { gliding = false; app.Nana.perf.FrameWatch.motion(null) }
     }
     private companion object { const val FAR = 8 }
 }

@@ -128,7 +128,9 @@ object MotionMath {
 
     // Lyrics: title and like button leave their row, and appear beside the small cover. Never drawn over the cover.
     fun leavesRow(w: Float) = 1f - window(0.05f, 0.36f, w)
-    fun entersHead(w: Float) = window(0.50f, 0.85f, w)
+    fun entersHead(w: Float) = window(0.86f, 1f, w)
+    /** Words come in from the sung line outwards, once the cover has mostly left their place. */
+    fun line(distance: Int, w: Float): Float { val s = 0.46f + 0.045f * abs(distance).coerceAtMost(5); return window(s, s + 0.30f, w) }
 }
 
 /** A rounded window onto a larger layer: the card while it grows, and the queue while it unfolds. */
@@ -181,6 +183,8 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
     private var cooling: Job? = null
     private var feeling: Job? = null
 
+    /** The card's own coordinates, inside its transform: places measured against it are never bent by a press or a landing. */
+    var base: androidx.compose.ui.layout.LayoutCoordinates? = null
     // Places in root px. Written by layout, read while drawing.
     var root by mutableStateOf(Size.Zero)
     var screenRadius = 0f
@@ -261,7 +265,11 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
     /** Shift of the line's starting edge (left, or right in RTL). */
     fun textX(isArtist: Boolean): Float {
         val o = own(isArtist); val m = mini(isArtist); val edge = if (rtl) o.right else o.left; val start = if (rtl) m.right else m.left
-        return MotionMath.mix(start, if (!inHead) edge else if (rtl) thumb.left - px(12f) else thumb.right + px(12f), p()) - edge
+        val p = p(); var x = MotionMath.mix(start, if (!inHead) edge else if (rtl) thumb.left - px(12f) else thumb.right + px(12f), p)
+        // While the line still stands beside the growing cover it keeps its distance; once it has stepped below, it is free.
+        val beside = if (inHead || p <= 0f) 0f else 1f - MotionMath.window(0.10f, 0.15f, p)
+        if (beside > 0f) { val clear = if (rtl) coverX() - coverSide / 2f - px(12f) else coverX() + coverSide / 2f + px(12f); x += (if (rtl) minOf(clear - x, 0f) else maxOf(clear - x, 0f)) * beside }
+        return x - edge
     }
     fun textAlpha(isArtist: Boolean) = headAlpha() * if (isArtist) MotionMath.mix(miniArtistAlpha(), 1f, MotionMath.window(0f, 0.4f, p())) else 1f
     fun headAlpha() = if (inHead) MotionMath.entersHead(lyricsP()) else MotionMath.leavesRow(lyricsP())
@@ -270,7 +278,7 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
         val p = p(); val y = MotionMath.mix(mini(isArtist).top, endTop(isArtist), p)
         if (inHead) return y
         val floor = coverY() + coverSide / 2f + px(12f) + if (isArtist) title.height * MotionMath.mix(0.75f, 1f, p) else 0f
-        return y + (floor - y).coerceAtLeast(0f) * MotionMath.ease(0.02f, 0.16f, p) * (1f - MotionMath.window(0.92f, 1f, p))
+        return y + (floor - y).coerceAtLeast(0f) * MotionMath.ease(0.01f, 0.12f, p) * (1f - MotionMath.window(0.92f, 1f, p))
     }
     /** Everything under the cover moves as one block with the title, so nothing slides over anything else. */
     fun blockShift(): Float = if (reduce || inHead || title.height <= 0f || miniTitle.height <= 0f || p() >= 1f) 0f else (textTop(false) - title.top).coerceAtLeast(0f)

@@ -69,7 +69,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
-import kotlin.math.abs
 
 /** What is known about a song's words. A song's state never outlives the song. */
 sealed interface LyricsUi { data object Loading : LyricsUi; data object None : LyricsUi; data class Ready(val lyrics: Lyrics) : LyricsUi }
@@ -153,7 +152,7 @@ private fun Words(lyrics: Lyrics, clock: StateFlow<PlaybackAnchor>, offsetMs: In
                     if (lyrics.synced && canSeek) ({ manual = false; onSeek((timeline.timeOf(i) + offsetMs).coerceAtLeast(0)) }) else null)
             }
         }
-        if (lyrics.synced) BackToLine(manual, { active.intValue < state.firstVisibleItemIndex }, Modifier.align(Alignment.BottomCenter)) { manual = false }
+        if (lyrics.synced) BackToLine(manual, { glide.left(timeline.groupStart(active.intValue).coerceAtLeast(0), half) < 0f }, Modifier.align(Alignment.BottomCenter)) { manual = false }
     }
 }
 
@@ -183,7 +182,7 @@ private fun Line(
             .graphicsLayer {
                 val a = appear(); val g = glow.value
                 val n = index - active.value
-                val t = MotionMath.window(0.24f + 0.055f * abs(n).coerceAtMost(7), 0.60f + 0.055f * abs(n).coerceAtMost(7), a)
+                val t = MotionMath.line(n, a)
                 alpha = MotionMath.mix(LyricsSpec.INACTIVE_ALPHA, 1f, g) * (if (still) a.coerceIn(0f, 1f) else t) * edge(state, index)
                 if (!still) {
                     val k = MotionMath.mix(LyricsSpec.INACTIVE_SCALE, 1f, g) * (1f - 0.015f * push.value)

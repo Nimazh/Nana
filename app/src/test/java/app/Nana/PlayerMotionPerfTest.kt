@@ -74,6 +74,10 @@ class PlayerMotionPerfTest {
         sample("lyricsSeekBack", 40) { if (it == 0) position(0) }; k.frames(40)
         sample("lyricsToQueue", 40) { if (it == 0) k.desc(R.string.cd_queue).performClick() }; k.frames(80)
         k.back(); k.frames(90); check(k.isOpen())
+        // Open and playing, nobody touches anything: only the seek bar may be drawn, and only when it moves by half a pixel.
+        if (strict) { position(20_000, playing = true); k.frames(20); draw(); PerfTrace.reset(); repeat(120) { k.frame(); draw() }
+            println("PERF $label idlePlaying backdrop=${PerfTrace.count("NowPlaying.backdropDraw")} body=${PerfTrace.count("NowPlaying.body")} glass=${PerfTrace.count("glass.draw")} content=${PerfTrace.count("content.redraw")} seekLabels=${PerfTrace.count("Seek")}")
+            assertEquals(0, PerfTrace.count("NowPlaying.backdropDraw") + PerfTrace.count("NowPlaying.body") + PerfTrace.count("glass.draw") + PerfTrace.count("content.redraw")); position(20_000); k.frames(4) }
         sample("flingClose", 40) { i -> when {
             i == 0 -> k.root.performTouchInput { down(Offset(width * 0.5f, 60f)) }
             i in 1..6 -> k.root.performTouchInput { moveBy(Offset(0f, 60f)) }

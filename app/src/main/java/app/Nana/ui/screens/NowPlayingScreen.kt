@@ -141,7 +141,7 @@ fun NowPlayingScreen(
     val lyricsOpen = m?.panel == PlayerPanel.LYRICS
     // The empty pointer input makes the whole card touchable, so nothing falls through to the lists behind it. It sits inside
     // the card's clip: around a landing capsule the dock can be used again at once.
-    Box(modifier.fillMaxSize().card(m).then(if (m == null) Modifier else Modifier.pointerInput(Unit) {}).drawBehind {
+    Box(modifier.fillMaxSize().card(m).then(if (m == null) Modifier else Modifier.onPlaced { m.base = it }.pointerInput(Unit) {}).drawBehind {
         if (m == null || m.reduce) backdrop.draw(this)
         else { val p = m.p(); backdrop.draw(this, MotionMath.solid(p), if (p < 1f) m.cardTop(p) else 0f) }
         // The room gets darker for reading; the cover's colours stay.
@@ -267,7 +267,7 @@ private fun Modifier.card(m: PlayerMotion?) = if (m == null) this else this.grap
 }
 
 /** Remembers where this part rests (without any of its own movement). */
-private fun Modifier.spot(m: PlayerMotion?, set: PlayerMotion.(Rect) -> Unit) = if (m == null) this else this.onPlaced { m.set(Rect(it.positionInRoot(), it.size.toSize())) }
+private fun Modifier.spot(m: PlayerMotion?, set: PlayerMotion.(Rect) -> Unit) = if (m == null) this else this.onPlaced { val b = m.base; m.set(Rect(if (b != null && b.isAttached) b.localPositionOf(it, Offset.Zero) else it.positionInRoot(), it.size.toSize())) }
 
 /** Moves the cover's layer to where the cover flies right now. Returns its scale. */
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.flight(m: PlayerMotion, width: Float): Float {

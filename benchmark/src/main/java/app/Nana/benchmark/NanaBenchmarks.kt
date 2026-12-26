@@ -104,4 +104,74 @@ class NanaBenchmarks(private val glass: Boolean) {
         startupMode = StartupMode.WARM, compilationMode = compilation,
         setupBlock = { launch(glass); ensurePlaying() },
     ) { lyricsPanel() }
+
+    /** 0.13.0: thirty times open and close. */
+    @Test fun elasticOpenClose30() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 3,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { playerOpenClose(30) }
+
+    /** 0.13.0: reversals in the middle of the spring. */
+    @Test fun elasticInterrupted() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { interruptPlayer() }
+
+    /** 0.13.0: a slow finger. */
+    @Test fun elasticSlowDrag() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { slowDrag() }
+
+    /** 0.13.0: hard flicks and their landings. */
+    @Test fun elasticFling() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { flingClose() }
+
+    /** 0.13.0: lyrics open and close. */
+    @Test fun lyricsOpenClose() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { playSongWithLyrics(glass) },
+    ) { lyricsPanel(8) }
+
+    /** 0.13.0: five minutes of synced words. */
+    @Test fun lyricsFiveMinutes() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 1,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { playSongWithLyrics(glass) },
+    ) { followLyrics(300) }
+
+    /** 0.13.0: manual scrolling and both ways back. */
+    @Test fun lyricsReading() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 3,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { playSongWithLyrics(glass) },
+    ) { readLyrics() }
+
+    /** 0.13.0: tapping lines. */
+    @Test fun lyricsTapToSeek() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { playSongWithLyrics(glass) },
+    ) { tapLyrics() }
+
+    /** 0.13.0: songs change under open lyrics. */
+    @Test fun lyricsSkipping() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { playSongWithLyrics(glass) },
+    ) { skipWithLyrics() }
+
+    /** 0.13.0: the queue panel. */
+    @Test fun queueOpenClose() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { queuePanel() }
 }
