@@ -228,7 +228,8 @@ private fun edge(state: LazyListState, index: Int): Float {
         val it = items[k]; val height = (info.viewportEndOffset - info.viewportStartOffset).toFloat(); if (height <= 0f) return 1f
         val middle = it.offset - info.viewportStartOffset + it.size / 2f
         val soft = minOf(it.size / 2f, height * 0.25f) + height * 0.06f
-        return MotionMath.ease(0f, soft, middle) * MotionMath.ease(0f, soft, height - middle)
+        // Nothing further in that direction: the first and last line stay clear.
+        return (if (state.canScrollBackward) MotionMath.ease(0f, soft, middle) else 1f) * if (state.canScrollForward) MotionMath.ease(0f, soft, height - middle) else 1f
     }
     return 1f
 }

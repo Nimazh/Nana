@@ -48,9 +48,9 @@ class FrameWatch(private val activity: Activity) {
         val t = HandlerThread("nana-frames").apply { start() }; thread = t
         activity.window.addOnFrameMetricsAvailableListener(listener, Handler(t.looper))
         if (Build.VERSION.SDK_INT >= 29) { val pm = activity.getSystemService(PowerManager::class.java); if (pm != null && pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) GlassQuality.hot() }
-        current = this
+        current = java.lang.ref.WeakReference(this)
     }
-    fun stop() { val t = thread ?: return; runCatching { activity.window.removeOnFrameMetricsAvailableListener(listener) }; t.quitSafely(); thread = null; name = null; if (current === this) current = null }
+    fun stop() { val t = thread ?: return; runCatching { activity.window.removeOnFrameMetricsAvailableListener(listener) }; t.quitSafely(); thread = null; name = null; if (current.get() === this) current.clear() }
 
     private fun begin(n: String) { synchronized(this) { frames = 0; late = 0 }; name = n }
     private fun end() { val n = name; name = null; val (f, l) = synchronized(this) { frames to late }; if (n?.startsWith("player") == true) GlassQuality.report(f, l) }
@@ -58,9 +58,9 @@ class FrameWatch(private val activity: Activity) {
     companion object {
         val journeys = java.util.concurrent.ConcurrentHashMap<String, Journey>()
         @Volatile var hz = 60f
-        private var current: FrameWatch? = null
+        private var current = java.lang.ref.WeakReference<FrameWatch>(null)
         /** Marks a motion. Ending it is what may change the glass: never in the middle. */
-        fun motion(name: String?) { val w = current ?: return; if (name != null) { if (w.name != name) { if (w.name != null) w.end(); w.begin(name) } } else if (w.name != null) w.end() }
+        fun motion(name: String?) { val w = current.get() ?: return; if (name != null) { if (w.name != name) { if (w.name != null) w.end(); w.begin(name) } } else if (w.name != null) w.end() }
         fun refreshRate(a: Activity): Float = @Suppress("DEPRECATION") runCatching { (if (Build.VERSION.SDK_INT >= 30) a.display else a.windowManager.defaultDisplay)?.refreshRate }.getOrNull() ?: 60f
         fun report(): String = buildString {
             append("Nana ${app.Nana.BuildConfig.VERSION_NAME} (${app.Nana.BuildConfig.VERSION_CODE}) · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
