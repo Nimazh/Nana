@@ -22,8 +22,8 @@ android {
         applicationId = "app.Nana"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.12.0"
+        versionCode = 18
+        versionName = "0.13.0"
         // Online Party: rooms and introductions only (backend/nana-party). Music goes directly between the phones.
         buildConfigField("String", "PARTY_SERVICE_URL", "\"https://nana-party.nimazohdi06.workers.dev\"")
         // WebRTC ships native code for each processor type; Android phones use these two.

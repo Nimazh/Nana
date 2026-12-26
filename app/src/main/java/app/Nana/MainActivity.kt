@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm: NanaViewModel by viewModels()
     private val refreshRate by lazy { app.Nana.perf.RefreshRateBooster(this) }
+    private val frames by lazy { app.Nana.perf.FrameWatch(this) }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onPermissionResult() }
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -138,14 +139,13 @@ class MainActivity : ComponentActivity() {
         vm.prefs.value?.let { vm.setAccess(computeAccess(it.permissionAsked)) }
     }
 
-    /** Any touch asks for the display's highest refresh rate for the next 2.5 s (Android 11+). */
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        refreshRate.onInteraction()
-        return super.dispatchTouchEvent(ev)
+    override fun onResume() {
+        super.onResume()
+        refreshRate.start(); frames.start()
     }
 
     override fun onPause() {
-        refreshRate.stop()
+        refreshRate.stop(); frames.stop()
         super.onPause()
     }
 

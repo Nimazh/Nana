@@ -5,13 +5,17 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class LyricLine(val timeMs: Long?, val text: String)
+/** One sung word of an enhanced .lrc line: [start]..[end] in the line's text. Only ever read from real word stamps. */
+data class LyricWord(val timeMs: Long, val start: Int, val end: Int)
+
+data class LyricLine(val timeMs: Long?, val text: String, val words: List<LyricWord> = emptyList())
 
 /** [synced] is true only for timestamped .lrc content; plain text is never presented as synced. */
 data class Lyrics(val lines: List<LyricLine>, val synced: Boolean)
 
 object LrcParser {
     private val STAMP = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+    private val WORD = Regex("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>")
     private val OFFSET = Regex("^\\[offset:\\s*([+-]?\\d+)\\s*]$", RegexOption.IGNORE_CASE)
     private val TAG = Regex("^\\[[a-zA-Z#]+:.*]$")
 
@@ -33,8 +37,9 @@ object LrcParser {
                 rest = rest.substring(m.value.length)
             }
             if (times.isNotEmpty()) {
-                val words = rest.trim()
-                times.forEach { timed += LyricLine((it - offset).coerceAtLeast(0), words) }
+                val (words, marks) = words(rest.trim(), offset)
+                // A repeated line has one set of word stamps, which only fits its first time.
+                times.forEach { timed += LyricLine((it - offset).coerceAtLeast(0), words, if (times.size == 1) marks else emptyList()) }
             } else if (!TAG.matches(line)) {
                 plain += line
             }
@@ -46,6 +51,20 @@ object LrcParser {
         }
     }
 
+    /** Takes `<mm:ss.xx>` word stamps out of a line, remembering which part of the clean text each one starts. */
+    private fun words(raw: String, offset: Long): Pair<String, List<LyricWord>> {
+        if (!WORD.containsMatchIn(raw)) return raw to emptyList()
+        val out = StringBuilder(); val at = mutableListOf<Pair<Long, Int>>(); var last = 0
+        for (m in WORD.findAll(raw)) {
+            out.append(raw, last, m.range.first); last = m.range.last + 1
+            if (out.isEmpty()) while (last < raw.length && raw[last] == ' ') last++
+            at += (toMs(m) - offset).coerceAtLeast(0) to out.length
+        }
+        out.append(raw, last, raw.length)
+        val clean = out.toString().trimEnd()
+        return clean to at.mapIndexed { i, (t, s) -> LyricWord(t, s.coerceAtMost(clean.length), (at.getOrNull(i + 1)?.second ?: clean.length).coerceAtMost(clean.length)) }.sortedBy { it.timeMs }
+    }
+
     private fun toMs(m: MatchResult): Long {
         val min = m.groupValues[1].toLong()
         val sec = m.groupValues[2].toLong()
@@ -55,8 +74,24 @@ object LrcParser {
     }
 
     /** Index of the line being sung at [positionMs], or -1 before the first line. */
-    fun currentIndex(lines: List<LyricLine>, positionMs: Long): Int =
-        lines.indexOfLast { (it.timeMs ?: Long.MAX_VALUE) <= positionMs }
+    fun currentIndex(lines: List<LyricLine>, positionMs: Long): Int = LyricTimeline(lines).indexAt(positionMs)
+}
+
+/** The timestamps of synced lyrics, searched by halves. Lines with the same stamp (a translation, say) belong together. */
+class LyricTimeline(lines: List<LyricLine>) {
+    private val times = LongArray(lines.size) { lines[it].timeMs ?: Long.MAX_VALUE }
+    val size get() = times.size
+    /** How many stamps are at or before [ms]. */
+    private fun passed(ms: Long): Int { var lo = 0; var hi = times.size; while (lo < hi) { val mid = (lo + hi) ushr 1; if (times[mid] <= ms) lo = mid + 1 else hi = mid }; return lo }
+    /** Last line started at [ms], or -1. */
+    fun indexAt(ms: Long) = passed(ms) - 1
+    /** First stamp after [ms], or -1 when none is left. */
+    fun nextAfter(ms: Long): Long { val i = passed(ms); return if (i < times.size && times[i] != Long.MAX_VALUE) times[i] else -1L }
+    /** First line of the group that [i] belongs to. */
+    fun groupStart(i: Int): Int { if (i !in times.indices) return i; var k = i; while (k > 0 && times[k - 1] == times[i]) k--; return k }
+    fun timeOf(i: Int): Long = times[i]
+    /** Time until the next group starts, for lines that follow each other faster than an animation takes. */
+    fun gapAfter(i: Int): Long { val n = if (i < 0) times.firstOrNull() ?: -1L else nextAfter(times[i]); return if (n < 0) Long.MAX_VALUE else if (i < 0) n else n - times[i] }
 }
 
 class LyricsLoader(private val context: Context) {
@@ -65,6 +100,9 @@ class LyricsLoader(private val context: Context) {
 
     fun invalidate() { index = null }
 
+    /** Tests show their own words for a song through this. */
+    @androidx.annotation.VisibleForTesting internal var testText: ((Track) -> String?)? = null
+
     /**
      * Attached lyrics first, then bundled demo lyrics, then a same-named .lrc (or .txt): in the lyrics folder the user
      * granted, then next to the song via MediaStore where Android lets Nana see it (older versions, or files Nana can
@@ -72,7 +110,7 @@ class LyricsLoader(private val context: Context) {
      */
     suspend fun load(track: Track, folderUri: String? = null): Lyrics? = withContext(Dispatchers.IO) {
         runCatching {
-            val text = when {
+            val text = testText?.invoke(track) ?: when {
                 track.lyricsUri != null -> read(Uri.parse(track.lyricsUri))
                 track.lyricsAsset != null -> context.assets.open(track.lyricsAsset).bufferedReader().use { it.readText() }
                 else -> autoFind(track, folderUri)?.let(::read)

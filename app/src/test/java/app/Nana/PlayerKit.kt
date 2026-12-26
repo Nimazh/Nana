@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.Nana.data.DemoLibrary
 import app.Nana.data.Track
+import app.Nana.playback.PlaybackAnchor
 import app.Nana.playback.PlaybackService
 import app.Nana.playback.PlayerUiState
 import app.Nana.playback.QueueEntry
@@ -45,7 +46,12 @@ class PlayerKit(val compose: ComposeTestRule) {
         val f = app.container.player.javaClass.getDeclaredField("_state").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (f.get(app.container.player) as MutableStateFlow<PlayerUiState>).value = state(id, playing); apply()
     }
-    fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(android.os.Looper.getMainLooper()).idle(); apply() }
+    /** Playback position, as the service would confirm it. */
+    fun at(ms: Long, advancing: Boolean = false, speed: Float = 1f) {
+        val f = app.container.player.javaClass.getDeclaredField("_clock").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (f.get(app.container.player) as MutableStateFlow<PlaybackAnchor>).value = PlaybackAnchor(ms, android.os.SystemClock.elapsedRealtime(), speed, advancing); apply()
+    }
+    fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16)); apply() }
     fun frames(n: Int, each: (Int) -> Unit = {}) = repeat(n) { each(it); frame() }
     fun stopClock() { compose.waitForIdle(); compose.mainClock.autoAdvance = false; frames(20) }
     fun tapMini() = compose.onAllNodes(mini).onFirst().performTouchInput { click(center) }

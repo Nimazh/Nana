@@ -147,8 +147,8 @@ class DockScene {
         out.clear(0); out.clear(1); out.clear(2)
         val g = geometry ?: return
         val p = progress(); val out01 = player != null && player.engaged && !player.reduce
-        val q = if (out01) player!!.progress.value else 0f
-        val dy = MotionSpec.DOCK_SINK_DP * MotionMath.dockSink(q) * (player?.density?.density ?: 1f)
+        val q = if (out01) player!!.p() else 0f
+        val dy = MotionSpec.DOCK_SINK_DP * MotionMath.dockSink(q) * (player?.density?.density ?: 1f) + (if (out01) player!!.dockDipY() else 0f)
         val fade = alpha() * MotionMath.dockFade(q)
         fun put(i: Int, r: Rect, y: Float, a: Float) { val m = r.mirror(g.width, rtl); out.set(i, origin.x + m.left, origin.y + m.top + y, origin.x + m.right, origin.y + m.bottom + y, m.height / 2f, a) }
         put(0, g.capsule(p), dy, fade); put(1, g.search(p), dy, fade)
@@ -207,8 +207,8 @@ fun GlassDock(
     scene.progress = p; scene.alpha = { alpha.value }; scene.rtl = rtl
     // The dock's own pieces sink and fade when the player leaves; the capsule stays, it is the player.
     val leaving = Modifier.graphicsLayer {
-        val q = if (player != null && player.engaged && !player.reduce) player.progress.value else 0f
-        translationY = MotionSpec.DOCK_SINK_DP.dp.toPx() * MotionMath.dockSink(q); this.alpha = MotionMath.dockFade(q)
+        val out = player != null && player.engaged && !player.reduce; val q = if (out) player!!.p() else 0f
+        translationY = MotionSpec.DOCK_SINK_DP.dp.toPx() * MotionMath.dockSink(q) + (if (out) player!!.dockDipY() else 0f); this.alpha = MotionMath.dockFade(q)
     }
     CompositionLocalProvider(LocalDockProgress provides p) {
         Layout(
@@ -273,11 +273,13 @@ internal fun glassAccent(): Color { val a = LocalPalette.current.accent; return 
 
 /** Shape of the travelling lens for its position [at] and the liquid [trail] behind it, in tab widths. */
 internal object LensMath {
-    const val MAX_STRETCH = 0.55f
-    fun left(at: Float, trail: Float) = at - (at - trail).coerceIn(0f, MAX_STRETCH)
-    fun right(at: Float, trail: Float) = at + 1f + (trail - at).coerceIn(0f, MAX_STRETCH)
-    /** Stretching thins it slightly: the liquid keeps its volume. */
-    fun squeeze(at: Float, trail: Float) = 0.10f * (kotlin.math.abs(at - trail) / MAX_STRETCH).coerceAtMost(1f)
+    const val MAX_STRETCH = 0.55f; const val MAX_SQUASH = 0.16f
+    /** Positive while the tail is behind (moving), negative when it has run past (arriving). [heading] is 1 or -1. */
+    private fun behind(at: Float, trail: Float, heading: Float) = ((at - trail) * heading).coerceIn(-MAX_SQUASH, MAX_STRETCH)
+    fun left(at: Float, trail: Float, heading: Float = if (at >= trail) 1f else -1f): Float { val b = behind(at, trail, heading); return if (b < 0f) at - b * 0.5f else if (heading > 0f) at - b else at }
+    fun right(at: Float, trail: Float, heading: Float = if (at >= trail) 1f else -1f): Float { val b = behind(at, trail, heading); return at + 1f + if (b < 0f) b * 0.5f else if (heading > 0f) 0f else b }
+    /** The liquid keeps its volume: longer is thinner, shorter is a little fuller. */
+    fun squeeze(at: Float, trail: Float, heading: Float = if (at >= trail) 1f else -1f): Float { val b = behind(at, trail, heading); return if (b >= 0f) 0.10f * b / MAX_STRETCH else 0.05f * b / MAX_SQUASH }
     /** Icons under the lens are magnified a little. */
     fun magnify(tab: Int, at: Float) = 1f + 0.10f * (1f - kotlin.math.abs(tab - at)).coerceIn(0f, 1f)
 }
@@ -313,13 +315,20 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
     // The tail of the lens is pulled along on a softer spring, like liquid rubber. It runs only while something moves,
     // outside composition.
     var trail by remember { mutableFloatStateOf(at()) }
+    var heading by remember { mutableFloatStateOf(1f) }
+    val tail = remember { app.Nana.ui.lyrics.SpringStep() }
     val latestAt by rememberUpdatedState(at)
     LaunchedEffect(still) {
         if (still) return@LaunchedEffect
         snapshotFlow { latestAt() }.collect {
-            var v = 0f; var last = -1L
+            var v = 0f; var last = -1L; var seen = trail
             while (kotlin.math.abs(latestAt() - trail) > 0.002f || kotlin.math.abs(v) > 0.02f) withFrameNanos { now ->
-                if (last > 0) { val dt = ((now - last) / 1e9f).coerceAtMost(0.034f) / 4f; repeat(4) { v += (260f * (latestAt() - trail) - 25f * v) * dt; trail += v * dt } }
+                if (last > 0) {
+                    val to = latestAt()
+                    if (kotlin.math.abs(to - seen) > 0.0005f) { heading = if (to > seen) 1f else -1f; seen = to }
+                    // An exact step for any frame length; a little underdamped, so the lens squeezes once when it arrives.
+                    tail.step(trail - to, v, ((now - last) / 1e9f).coerceIn(0f, 0.05f), 0.60f, 300f); trail = to + tail.x; v = tail.v
+                }
                 last = now
             }
             trail = latestAt()
@@ -339,8 +348,8 @@ private fun TabCapsule(current: Tab, onTab: (Tab) -> Unit, collapsed: Boolean, o
                 val n = CapsuleTabs.size
                 val itemW = size.width / n
                 val x = at(); val tail = if (still) x else trail
-                val thin = LensMath.squeeze(x, tail) * size.height / 2f
-                val expanded = Rect((LensMath.left(x, tail) * itemW + inset).coerceAtLeast(inset), inset + thin, (LensMath.right(x, tail) * itemW - inset).coerceAtMost(size.width - inset), size.height - inset - thin)
+                val thin = LensMath.squeeze(x, tail, heading) * size.height / 2f
+                val expanded = Rect((LensMath.left(x, tail, heading) * itemW + inset).coerceAtLeast(inset), inset + thin, (LensMath.right(x, tail, heading) * itemW - inset).coerceAtMost(size.width - inset), size.height - inset - thin)
                 val small = Rect(inset, inset, size.width - inset, size.height - inset)
                 val r = lerpRect(expanded, small, pv)
                 val left = if (layoutDirection == LayoutDirection.Rtl) size.width - r.right else r.left

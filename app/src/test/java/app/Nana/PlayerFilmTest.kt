@@ -20,10 +20,10 @@ import org.robolectric.annotation.GraphicsMode
 class PlayerFilmTest {
     @get:Rule val compose = createEmptyComposeRule()
     private var n = 0
-    private fun film(name: String, fa: Boolean = false, glass: Boolean = true, tab: Int? = null, run: PlayerKit.(String) -> Unit) {
+    private fun film(name: String, fa: Boolean = false, glass: Boolean = true, tab: Int? = null, id: String = "demo:neon-orchard", run: PlayerKit.(String) -> Unit) {
         assumeTrue(System.getProperty("nana.film") == "1")
         if (fa) RuntimeEnvironment.setQualifiers("+fa-ldrtl")
-        val k = PlayerKit(compose); k.launch(glass = glass, tab = tab); k.stopClock(); n = 0
+        val k = PlayerKit(compose); k.launch(id = id, glass = glass, tab = tab); k.stopClock(); n = 0
         k.run(name + if (fa) "_fa" else ""); compose.mainClock.autoAdvance = true; k.scenario.close()
     }
     private fun PlayerKit.shoot(dir: String) { if (n == 0) { repeat(20) { Thread.sleep(25); compose.waitForIdle() }; frames(12) }; save("$dir/f%03d".format(n++)) }
@@ -44,9 +44,22 @@ class PlayerFilmTest {
         scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackStarted(ev(0f)) }
         frames(26) { i -> scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackProgressed(ev((i + 1) / 26f)) }; shoot(d) }
         back(); frames(36) { shoot(d) } }
-    private fun lyrics(fa: Boolean) = film("lyrics", fa) { d -> play("demo:low-tide-letters"); repeat(25) { Thread.sleep(20); frame() }; tapMini(); frames(90); shoot(d)
-        desc(R.string.cd_lyrics).performClick(); frames(40) { shoot(d) }; desc(R.string.cd_lyrics).performClick(); frames(36) { shoot(d) }
-        desc(R.string.cd_queue).performClick(); frames(40) { shoot(d) } }
+    /** Words written for this test; no real song. The third line has word stamps. */
+    private val shab = "[00:02.00]شب آرام است و پنجره باز\n[00:05.20]باد از کوچه‌های خیس می‌آید\n[00:08.40]<00:08.40>چراغی <00:09.00>روشن <00:09.60>مانده <00:10.10>تا <00:10.40>سحر\n[00:11.80]کسی نام مرا آهسته می‌خواند\n[00:15.00]و من، در نیمه‌راهِ خواب و بیداری، به دنبال صدای پای باران می‌روم\n[00:19.00]Stay with me tonight\n[00:22.20]بگو ۱۲ شمع دیگر روشن است\n[00:25.40]شب آرام است و پنجره باز\n[00:28.60]♪\n[00:32.00]صبح از راه می‌رسد\n[00:36.00]بی‌صدا، بی‌عجله"
+    private fun lyricSong(fa: Boolean) = if (fa) "demo:shab" else "demo:low-tide-letters"
+    private fun words(fa: Boolean, name: String, run: PlayerKit.(String) -> Unit) = film(name, fa, id = lyricSong(fa)) { d ->
+        if (fa) { app.container.lyrics.testText = { t -> if (t.id == "demo:shab") shab else null }; play("demo:neon-orchard"); repeat(6) { Thread.sleep(20); frame() }; play("demo:shab") }
+        at(if (fa) 6_000 else 24_500); repeat(25) { Thread.sleep(20); frame() }; tapMini(); frames(90); run(d) }
+    private fun lyrics(fa: Boolean) = words(fa, "lyrics") { d -> at(if (fa) 6_600 else 27_800, advancing = true); shoot(d)
+        desc(R.string.cd_lyrics).performClick(); frames(200) { shoot(d) }; desc(R.string.cd_lyrics).performClick(); frames(40) { shoot(d) } }
+    private fun reading(fa: Boolean) = words(fa, "reading") { d -> desc(R.string.cd_lyrics).performClick(); frames(90); at(if (fa) 6_000 else 24_500, advancing = true); shoot(d)
+        val z = MotionProbe.latest!!.get()!!.lyricsZone; root.performTouchInput { down(z.center) }; frames(18) { root.performTouchInput { moveBy(Offset(0f, -9f)) }; shoot(d) }; root.performTouchInput { up() }; frames(40) { shoot(d) }
+        compose.onNodeWithText(app.getString(R.string.lyrics_return)).performTouchInput { click() }; frames(46) { shoot(d) }
+        val target = if (fa) "بگو ۱۲ شمع دیگر روشن است" else "Every line a little brighter"; compose.onNodeWithText(target).performTouchInput { down(center) }; frames(6) { shoot(d) }; compose.onNodeWithText(target).performTouchInput { up() }; at(if (fa) 22_200 else 36_500, advancing = true); frames(50) { shoot(d) } }
+    private fun panels(fa: Boolean) = words(fa, "panels") { d -> desc(R.string.cd_lyrics).performClick(); frames(90); shoot(d); desc(R.string.cd_queue).performClick(); frames(44) { shoot(d) }; back(); frames(40) { shoot(d) } }
+    private fun landing(fa: Boolean) = film("landing", fa, tab = R.string.nav_tracks) { d -> tapMini(); frames(90); shoot(d); back(); frames(46) { shoot(d) } }
+    private fun next(fa: Boolean) = film("next", fa) { d -> tapMini(); frames(90); shoot(d); play("demo:long-way-home"); repeat(2) { frame() }; play("demo:slow-signal"); play("demo:shab"); frames(40) { shoot(d) } }
+    private fun nowords(fa: Boolean) = film("nowords", fa) { d -> tapMini(); frames(90); shoot(d); desc(R.string.cd_lyrics).performClick(); frames(60) { shoot(d) } }
     private fun tabs(fa: Boolean) = film("tabs", fa, tab = R.string.nav_tracks) { d -> shoot(d); desc(R.string.nav_settings).performClick(); frames(34) { shoot(d) }; desc(R.string.nav_home).performClick(); frames(44) { shoot(d) } }
     private fun details(fa: Boolean) = film("details", fa) { d -> tapMini(); frames(90); shoot(d); play("demo:neon-orchard", false); frames(34) { shoot(d) }; play("demo:neon-orchard", true); frames(30) { shoot(d) }
         val s = MotionProbe.latest!!.get()!!.seek
@@ -66,4 +79,12 @@ class PlayerFilmTest {
     @Test fun tabsEn() = tabs(false)
     @Test fun tabsFa() = tabs(true)
     @Test fun detailsEn() = details(false)
+    @Test fun readingEn() = reading(false)
+    @Test fun readingFa() = reading(true)
+    @Test fun panelsEn() = panels(false)
+    @Test fun landingEn() = landing(false)
+    @Test fun landingFa() = landing(true)
+    @Test fun nextEn() = next(false)
+    @Test fun nowordsEn() = nowords(false)
+    @Test fun nowordsFa() = nowords(true)
 }

@@ -65,7 +65,7 @@ fun PerfStates(vm: NanaViewModel, dock: DockState) {
  * rate and jank counts per screen and dock state from androidx.metrics JankStats. Created only while visible.
  */
 @Composable
-fun PerformanceOverlay(vm: NanaViewModel, onClose: () -> Unit) {
+fun PerformanceOverlay(vm: NanaViewModel, onShare: (String) -> Unit = {}, onClose: () -> Unit) {
     val view = LocalView.current
     val p = LocalPalette.current
     val tally = remember { JankTally() }
@@ -107,8 +107,14 @@ fun PerformanceOverlay(vm: NanaViewModel, onClose: () -> Unit) {
                 Text(stringResource(R.string.perf_row, k, n, j, String.format(Locale.ROOT, "%.1f", if (n == 0) 0f else 100f * j / n)),
                     style = MaterialTheme.typography.bodySmall, color = if (n > 0 && j * 100 > n * 5) p.accent else Color.White)
             }
+            FrameWatch.journeys.toSortedMap().forEach { (k, j) ->
+                Text("$k  P50 ${"%.1f".format(Locale.ROOT, j.total.percentile(50f))}  P95 ${"%.1f".format(Locale.ROOT, j.total.percentile(95f))}  P99 ${"%.1f".format(Locale.ROOT, j.total.percentile(99f))} ms  late ${j.total.late}/${j.total.frames}".also { rows.size },
+                    style = MaterialTheme.typography.bodySmall, color = Color.White)
+            }
+            Text(stringResource(R.string.perf_share), style = MaterialTheme.typography.labelLarge, color = p.accent,
+                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().clickable(role = Role.Button) { onShare(FrameWatch.report()) })
             Text(stringResource(R.string.perf_reset), style = MaterialTheme.typography.labelLarge, color = p.accent,
-                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().clickable(role = Role.Button) { tally.counts.clear(); rows = emptyList() })
+                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().clickable(role = Role.Button) { tally.counts.clear(); FrameWatch.journeys.clear(); rows = emptyList() })
         }
     }
 }
@@ -118,32 +124,24 @@ private fun currentRefreshRate(view: View): Float =
         ?: @Suppress("DEPRECATION") (view.context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate
 
 /**
- * Asks for the display's highest refresh rate at the current resolution while the user is interacting, and gives the
- * preference back 2.5 s after the last touch, so the panel is free to drop its rate when the UI is idle.
- * Android 11+ only; battery saver, thermal limits and adaptive panels may still lower the rate, and that is expected.
+ * Asks for the display's highest refresh rate at the current resolution for as long as Nana is in front. It used to ask on
+ * the first touch, which switched the panel's mode in the first frames of the very gesture that needed them. One steady
+ * request avoids that. It is only a preference: the user's own display setting, battery saver and thermal limits still
+ * win, and Nana draws no frames while nothing moves. With battery saver on, nothing is asked for at all.
  */
 class RefreshRateBooster(private val activity: Activity) {
-    private val handler = Handler(Looper.getMainLooper())
-    private var boosted = false
     private val highMode: Int? by lazy {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@lazy null
-        val display = activity.display ?: return@lazy null
+        val display = runCatching { activity.display }.getOrNull() ?: return@lazy null
         val now = display.mode
         val best = display.supportedModes
             .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
             .maxByOrNull { it.refreshRate } ?: return@lazy null
         if (best.refreshRate <= 61f) null else best.modeId
     }
-    private val release = Runnable { set(0); boosted = false }
 
-    fun onInteraction() {
-        val mode = highMode ?: return
-        if (!boosted) { set(mode); boosted = true }
-        handler.removeCallbacks(release)
-        handler.postDelayed(release, 2_500)
-    }
-
-    fun stop() { handler.removeCallbacks(release); if (boosted) { set(0); boosted = false } }
+    fun start() { if (activity.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true) highMode?.let(::set) }
+    fun stop() = set(0)
 
     private fun set(modeId: Int) {
         val w = activity.window ?: return

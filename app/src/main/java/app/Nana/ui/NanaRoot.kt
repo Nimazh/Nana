@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import app.Nana.ui.glass.*
+import app.Nana.ui.lyrics.*
 import app.Nana.ui.player.*
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -81,7 +82,15 @@ class ActivityActions(
 @Composable
 fun systemAnimationsOff(): Boolean {
     val ctx = LocalContext.current
-    return remember { runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
+    fun read() = runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    var off by remember { mutableStateOf(read()) }
+    // Followed live, so switching "Remove animations" on needs no restart.
+    DisposableEffect(ctx) {
+        val o = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) { override fun onChange(self: Boolean) { off = read() } }
+        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, o)
+        onDispose { ctx.contentResolver.unregisterContentObserver(o) }
+    }
+    return off
 }
 
 /** Cover tints keyed by cover, so reopening Now Playing or animating never recomputes a palette. */
@@ -122,10 +131,14 @@ private val PagerRoutes = setOf(Route.Home, Route.Tracks, Route.Library, Route.S
 private data object PagerRoot : Route
 
 @Composable
-fun rememberLyrics(track: Track?, load: suspend (Track) -> Lyrics?): Lyrics? {
-    var lyrics by remember(track?.id, track?.lyricsUri) { mutableStateOf<Lyrics?>(null) }
-    LaunchedEffect(track?.id, track?.lyricsUri) { lyrics = track?.let { load(it) } }
-    return lyrics
+fun rememberLyrics(track: Track?, folder: String?, load: suspend (Track) -> Lyrics?): LyricsUi {
+    // Keyed by the song: the words of the last one are gone in the same frame. Also looks again after a file or folder was chosen.
+    var ui by remember(track?.id, track?.lyricsUri, folder) { mutableStateOf<LyricsUi>(LyricsUi.Loading) }
+    LaunchedEffect(track?.id, track?.lyricsUri, folder) {
+        val found = track?.let { kotlinx.coroutines.withTimeoutOrNull(8_000) { load(it) } }
+        ui = if (found == null || found.lines.isEmpty()) LyricsUi.None else LyricsUi.Ready(found)
+    }
+    return ui
 }
 
 /** What Now Playing says it is playing from, derived from the queue so it also survives a restore. */
@@ -168,7 +181,7 @@ fun NanaRoot(vm: NanaViewModel, actions: ActivityActions) {
             return@NanaTheme
         }
         MainUi(vm, prefs, actions)
-        if (prefs.perfOverlay) PerformanceOverlay(vm, onClose = { vm.setPerfOverlay(false) })
+        if (prefs.perfOverlay) PerformanceOverlay(vm, onShare = actions.shareText, onClose = { vm.setPerfOverlay(false) })
     }
 }
 
@@ -179,12 +192,13 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     val player by vm.player.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
-    val reduceMotion = prefs.reduceMotion || systemAnimationsOff()
+    val instant = systemAnimationsOff()
+    val reduceMotion = prefs.reduceMotion || instant
     val autoGlass = remember { GlassDefaults.auto(ctx) }
     val glassOn = (prefs.glassBlur ?: autoGlass) && !systemReducesBlur()
     val backdrop = rememberGlassBackdrop()
     val glass = remember(backdrop, glassOn) { GlassConfig(backdrop, glassOn) }
-    val motion = rememberPlayerMotion(LocalDensity.current, reduceMotion)
+    val motion = rememberPlayerMotion(LocalDensity.current, reduceMotion, instant)
     motion.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dockState = rememberDockState()
     val route = vm.stack.lastOrNull()
@@ -210,6 +224,10 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     val pagerPosition: (() -> Float)? = if (pagerVisible) remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } } else null
 
     val view = LocalView.current
+    // Behind the open player nothing is recorded for the glass either.
+    // Names each motion for the frame counters; between motions the glass may adapt to what they measured.
+    LaunchedEffect(motion) { snapshotFlow { motion.journey }.collect { app.Nana.perf.FrameWatch.motion(it) } }
+    LaunchedEffect(motion, backdrop) { snapshotFlow { motion.covers }.collect { backdrop.paused = it } }
     val open = remember(vm, motion) { { vm.nowPlayingOpen = true; motion.request(true) } }
     CompositionLocalProvider(LocalGlass provides glass, LocalTabPagerPosition provides pagerPosition, LocalReduceMotion provides reduceMotion) {
         Box(Modifier.fillMaxSize().themedBackground().onSizeChanged { motion.root = Size(it.width.toFloat(), it.height.toFloat()) }
@@ -230,13 +248,13 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
                 reduceMotion = reduceMotion,
                 motion = motion,
                 // Behind the open player nothing is drawn: no overdraw, no blur pass.
-                modifier = Modifier.graphicsLayer { alpha = if (motion.fullyOpen) 0f else 1f },
+                modifier = Modifier.graphicsLayer { alpha = if (motion.covers) 0f else 1f },
                 miniPlayer = { m ->
                     if (current != null) MiniPlayer(current, player.isPlaying, open, vm::togglePlay, m, motion,
                         previous = previousTrack, next = nextTrack, onSwipe = vm::skipItem, reduceMotion = reduceMotion)
                 },
             ) { padding -> Screens(vm, lib, player, access, prefs, reduceMotion, actions, padding, pagerState) }
-            PlayerHost(vm, lib, player, if (hasTrack) current else null, prefs, motion, previousTrack, nextTrack, partyLabel, reduceMotion)
+            PlayerHost(vm, lib, player, if (hasTrack) current else null, prefs, actions, motion, previousTrack, nextTrack, partyLabel, reduceMotion)
         }
     }
 
@@ -250,20 +268,19 @@ private fun BackToTabs(vm: NanaViewModel) = BackHandler(enabled = !vm.nowPlaying
 /** Connects the app's state with [PlayerMotion]: open flag, Back and its preview, haptics, and the player itself. */
 @Composable
 private fun PlayerHost(
-    vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, prefs: Prefs, motion: PlayerMotion,
+    vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, prefs: Prefs, activity: ActivityActions, motion: PlayerMotion,
     previousTrack: Track?, nextTrack: Track?, partyLabel: String?, reduceMotion: Boolean,
 ) {
     PlayerSignals(vm, player.isPlaying || player.buffering && player.playWhenReady, current != null, motion, reduceMotion)
     val view = LocalView.current
     // Colours and words are looked up when a song starts, not when the player opens: both are there for the first frame.
     val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(current) else null
-    val lyrics = rememberLyrics(current, vm::loadLyrics)
+    val words = rememberLyrics(current, prefs.lyrics.folderUri, vm::loadLyrics)
+    val lyrics = (words as? LyricsUi.Ready)?.lyrics
     val t = current ?: return
     if (!motion.ready && !motion.engaged) return
     if (android.os.Build.VERSION.SDK_INT >= 31) SideEffect { motion.screenRadius = view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f }
     app.Nana.perf.TraceRecompose("NowPlaying.background")
-    // The next song may have no words: the panel folds away instead of staying empty.
-    LaunchedEffect(t.id, lyrics == null) { if (vm.lyricsOpen && lyrics == null) { kotlinx.coroutines.delay(700); vm.lyricsOpen = false } }
     val all = stringResource(R.string.np_source_all)
     val likedName = stringResource(R.string.np_source_liked)
     val queueName = stringResource(R.string.np_source_queue)
@@ -292,13 +309,12 @@ private fun PlayerHost(
     NowPlayingScreen(
         track = t, player = player, position = vm.position, liked = t.id in lib.likedSet, lyrics = lyrics,
         backdrop = backdrop, actions = actions, partyLabel = partyLabel, motion = motion, sourceLabel = source,
-        previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion,
+        previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion, clock = vm.clock,
         // Prepared under the finger, but placed (visible, touchable) only once the player is really on its way.
-        // The empty pointer input makes the whole player touchable: nothing falls through to the lists behind it.
-        modifier = Modifier.pointerInput(Unit) {}.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
+        modifier = Modifier.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
         panel = { which ->
             if (which == PlayerPanel.QUEUE) QueueContent(player, vm::trackFor, QueueActions(vm::skipTo, vm::moveQueue, vm::removeFromQueue, vm::cycleRepeat, vm::toggleShuffle), Modifier.fillMaxSize().padding(top = 16.dp))
-            else lyrics?.let { l -> LyricsPanel(vm, t, l) }
+            else LyricsPanel(vm, t, words, player.canSeek, motion, activity)
         },
     )
 }
@@ -330,9 +346,14 @@ private fun PlayerSignals(vm: NanaViewModel, playing: Boolean, hasTrack: Boolean
 }
 
 @Composable
-private fun LyricsPanel(vm: NanaViewModel, t: Track, lyrics: Lyrics) {
+private fun LyricsPanel(vm: NanaViewModel, t: Track, words: LyricsUi, canSeek: Boolean, motion: PlayerMotion, activity: ActivityActions) {
     val lp = vm.prefs.collectAsStateWithLifecycle().value?.lyrics ?: LyricsPrefs()
-    LyricsContent(t, lyrics, vm.position, lp.offsetMs, lp.size.scale, inPlayer = true)
+    val own = !t.isDemo && !app.Nana.party.PartyIds.isParty(t.id)
+    val empty = remember(t.id, own) { LyricsEmptyActions(
+        attach = if (own) ({ vm.requestLyricsFor(t); activity.pickLyrics() }) else null,
+        folder = { vm.nowPlayingOpen = false; vm.push(Route.SettingsSection(SettingsPage.LYRICS)) },
+    ) }
+    LyricsView(words, vm.clock, offsetMs = lp.offsetMs, scale = lp.size.scale, canSeek = canSeek, onSeek = vm::seek, appear = remember(motion) { { motion.lyrics.value } }, empty = empty)
 }
 
 @Composable

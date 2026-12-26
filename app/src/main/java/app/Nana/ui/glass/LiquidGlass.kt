@@ -52,6 +52,29 @@ enum class GlassTier { LIQUID, FROSTED, SOLID;
     }
 }
 
+/**
+ * How much optics this phone gets, decided from real frames ([FrameWatch]) and only while nothing moves. Motion comes
+ * first: a phone that misses frames loses dispersion and blur radius, never responsiveness, shape or contrast.
+ */
+object GlassQuality {
+    const val LEVELS = 3
+    /** Blur radius per level. Level 1 also drops dispersion (two of three texture reads at the rim). */
+    val BLUR_DP = floatArrayOf(9f, 6f, 3f)
+    @Volatile var level = 0; private set
+    private var bad = 0; private var good = 0
+
+    /** One finished motion: [frames] drawn, [late] past their deadline. Two bad ones in a row step down, twelve clean ones step up. */
+    fun report(frames: Int, late: Int) {
+        if (frames < 12) return
+        val share = late.toFloat() / frames
+        if (share > 0.08f) { good = 0; if (++bad >= 2 && level < LEVELS - 1) { level++; bad = 0 } }
+        else { bad = 0; if (share < 0.01f) { if (++good >= 12 && level > 0) { level--; good = 0 } } }
+    }
+    /** Android says the phone is hot: start at least one step down. */
+    fun hot() { if (level == 0) level = 1; good = 0 }
+    internal fun reset() { level = 0; bad = 0; good = 0 }
+}
+
 /** The tone curve shared by the shader and its tests: whatever is behind, the middle of the glass stays dark enough. */
 object GlassTone {
     /** Highest (gamma-2) luminance under text. White text gets over 12:1 and secondary text over 8:1 on it. */
@@ -92,6 +115,7 @@ uniform float bezel;
 uniform float bend;
 uniform float split;
 uniform float2 light;
+uniform float flow;
 uniform float glow;
 uniform float dp;
 
@@ -135,12 +159,18 @@ half4 main(float2 p) {
         n = n / max(length(n), 0.0001);
         float depth = clamp(1.0 + d / bezel, 0.0, 1.0);
         float2 o = -n * bend * (1.0 - sqrt(max(0.0, 1.0 - depth * depth)));
-        k = float3(content.eval(p + o * (1.0 + split)).r, content.eval(p + o).g, content.eval(p + o * (1.0 - split)).b);
+        o.y += flow * 7.0 * dp * depth;
+        if (split > 0.0) {
+            k = float3(content.eval(p + o * (1.0 + split)).r, content.eval(p + o).g, content.eval(p + o * (1.0 - split)).b);
+        } else {
+            k = float3(content.eval(p + o).rgb);
+        }
         k = tone(k, depth);
         float facing = dot(n, light);
         float line = smoothstep(-1.7 * dp, -0.5 * dp, d);
         float spec = 0.12 + 0.62 * pow(max(facing, 0.0), 2.0) + 0.34 * pow(max(-facing, 0.0), 3.0);
         k *= 1.0 - 0.22 * depth * depth * (1.0 - line) * max(-facing, 0.0);
+        k += 0.05 * depth * depth * depth * depth * depth * glow;
         k += line * spec * glow + 0.10 * depth * depth * depth * max(facing, 0.0) * glow;
     }
     float al = cover * show;
@@ -208,6 +238,8 @@ class GlassPieces {
 
 /** How the glass feels right now: where the light comes from and how strained the liquid is. */
 class GlassMood { var merge = 0f; var lightX = -0.45f; var lightY = -0.89f; var strain = 0f; var moving = false
+    /** -1..1: speed of the card, opening positive. What is seen through the rim lags behind it like liquid. */
+    var flow = 0f
     /** 0 = round ends (dock, resting capsule), up to 0.2 = Apple's continuous corners (the growing card). */
     var squircle = 0f }
 
@@ -308,7 +340,8 @@ class GlassRenderer(private val backdrop: GlassBackdrop?, private val layer: Gra
 @RequiresApi(33)
 internal class LiquidEffect private constructor(private val dp: Float) {
     private val shader = RuntimeShader(liquidSource())
-    private val blur = android.graphics.RenderEffect.createBlurEffect(9f * dp, 9f * dp, android.graphics.Shader.TileMode.CLAMP)
+    private val blurs = arrayOfNulls<android.graphics.RenderEffect>(GlassQuality.LEVELS)
+    private fun blur(level: Int) = blurs[level] ?: (GlassQuality.BLUR_DP[level] * dp).let { android.graphics.RenderEffect.createBlurEffect(it, it, android.graphics.Shader.TileMode.CLAMP) }.also { blurs[level] = it }
     private val now = FloatArray(29); private val last = FloatArray(29)
     private var effect: RenderEffect? = null
 
@@ -318,17 +351,17 @@ internal class LiquidEffect private constructor(private val dp: Float) {
         now[18] = max(m.merge, 0.001f); now[19] = m.squircle; now[20] = 15f * dp
         // Under strain the edge bends a little more, never enough to smear.
         val s = m.strain.coerceIn(0f, 1f)
-        now[21] = 20f * dp * (1f + 0.35f * s); now[22] = 0.10f + 0.06f * s
+        now[21] = 20f * dp * (1f + 0.35f * s); now[22] = if (GlassQuality.level == 0) 0.10f + 0.06f * s else 0f; now[27] = m.flow; now[28] = GlassQuality.level.toFloat()
         now[23] = m.lightX; now[24] = m.lightY; now[25] = 1f + 0.25f * s; now[26] = dp
         effect?.let { if (now.contentEquals(last)) return it }
         now.copyInto(last)
         shader.setFloatUniform("a", now[0], now[1], now[2], now[3]); shader.setFloatUniform("b", now[4], now[5], now[6], now[7]); shader.setFloatUniform("c", now[8], now[9], now[10], now[11])
         shader.setFloatUniform("radius", now[12], now[13], now[14]); shader.setFloatUniform("fade", now[15], now[16], now[17])
         shader.setFloatUniform("merge", now[18]); shader.setFloatUniform("squircle", now[19]); shader.setFloatUniform("bezel", now[20]); shader.setFloatUniform("bend", now[21])
-        shader.setFloatUniform("split", now[22]); shader.setFloatUniform("light", now[23], now[24]); shader.setFloatUniform("glow", now[25]); shader.setFloatUniform("dp", now[26])
+        shader.setFloatUniform("split", now[22]); shader.setFloatUniform("light", now[23], now[24]); shader.setFloatUniform("glow", now[25]); shader.setFloatUniform("dp", now[26]); shader.setFloatUniform("flow", now[27])
         return build().also { effect = it }
     }
-    private fun build() = android.graphics.RenderEffect.createChainEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"), blur).asComposeRenderEffect()
+    private fun build() = android.graphics.RenderEffect.createChainEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"), blur(GlassQuality.level)).asComposeRenderEffect()
 
     companion object {
         /** Null when this phone can't compile or run the shader. */

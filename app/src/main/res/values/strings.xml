@@ -522,4 +522,5 @@
     <string name="widget_diag_refresh">Refresh all widgets</string>
     <string name="widget_diag_share">Share widget diagnostics</string>
     <string name="widget_diag_refreshed">Widgets refreshed</string>
+    <string name="perf_share">Share measurements</string>
 </resources>

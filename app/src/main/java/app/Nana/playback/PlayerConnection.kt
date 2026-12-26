@@ -14,6 +14,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * Where the song is, without asking the player: the last position it confirmed, when that was, and how fast it moves.
+ * Anything that has to look smooth or be on time computes from this. It changes only when playback really changes.
+ */
+data class PlaybackAnchor(val positionMs: Long = 0, val atMs: Long = 0, val speed: Float = 1f, val advancing: Boolean = false) {
+    /** [now] is [android.os.SystemClock.elapsedRealtime]. */
+    fun at(now: Long): Long = if (advancing) positionMs + ((now - atMs).coerceAtLeast(0) * speed.toDouble()).toLong() else positionMs
+}
+
 data class QueueEntry(val index: Int, val mediaId: String, val title: String, val artist: String)
 
 data class PlayerUiState(
@@ -30,6 +39,8 @@ data class PlayerUiState(
     /** Queue indices Media3 would move to (shuffle and repeat applied; repeat-one navigates like repeat-off). -1 = none. */
     val previousIndex: Int = -1,
     val nextIndex: Int = -1,
+    /** False for a guest in a Nana Party: the room's position is not theirs to move. */
+    val canSeek: Boolean = true,
 )
 
 /** UI-side handle on the service's player. Mini-player, Now Playing and the queue all read [state]. */
@@ -39,6 +50,11 @@ class PlayerConnection(private val context: Context) {
     private val _position = MutableStateFlow(0L)
     /** Separate from [state] so only the seek bar and lyrics recompose while playing. */
     val position: StateFlow<Long> = _position.asStateFlow()
+
+    private val _clock = MutableStateFlow(PlaybackAnchor())
+    /** Playback position as a clock: seek bar and lyrics compute from it instead of polling. */
+    val clock: StateFlow<PlaybackAnchor> = _clock.asStateFlow()
+    private fun now() = android.os.SystemClock.elapsedRealtime()
 
     private val scope = MainScope()
     private var future: ListenableFuture<MediaController>? = null
@@ -104,13 +120,21 @@ class PlayerConnection(private val context: Context) {
             queue = queue,
             previousIndex = c.previousMediaItemIndex,
             nextIndex = c.nextMediaItemIndex,
+            canSeek = c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
         )
-        _position.value = c.currentPosition.coerceAtLeast(0)
+        val at = c.currentPosition.coerceAtLeast(0)
+        _position.value = at
+        // Every player event (seek, pause, speed, buffering, next song, reconnect) sets the clock again at once.
+        _clock.value = PlaybackAnchor(at, now(), c.playbackParameters.speed, c.isPlaying)
         if (c.isPlaying) {
             if (ticker?.isActive != true) ticker = scope.launch {
                 while (isActive) {
-                    _position.value = controller?.currentPosition?.coerceAtLeast(0) ?: break
-                    delay(250)
+                    delay(TICK_MS)
+                    val real = controller?.currentPosition?.coerceAtLeast(0) ?: break
+                    _position.value = real
+                    // The clock runs by itself; it is only corrected when it has really drifted from the player.
+                    val a = _clock.value
+                    if (kotlin.math.abs(a.at(now()) - real) > DRIFT_MS) _clock.value = a.copy(positionMs = real, atMs = now())
                 }
             }
         } else ticker?.cancel()
@@ -142,7 +166,13 @@ class PlayerConnection(private val context: Context) {
     fun skipItem(forward: Boolean) = withController {
         if (forward) { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } else { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
     }
-    fun seekTo(ms: Long) = withController { it.seekTo(ms.coerceAtLeast(0)); _position.value = ms }
+    fun seekTo(ms: Long) = withController {
+        if (!it.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return@withController
+        val to = ms.coerceAtLeast(0)
+        it.seekTo(to)
+        // Shown at once; the player's own event confirms (or, for a party host, corrects) it.
+        _position.value = to; _clock.value = _clock.value.copy(positionMs = to, atMs = now())
+    }
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {
@@ -169,4 +199,6 @@ class PlayerConnection(private val context: Context) {
     fun skipTo(index: Int) = withController { c ->
         if (index in 0 until c.mediaItemCount) { c.seekToDefaultPosition(index); c.prepare(); c.play() }
     }
+
+    private companion object { const val TICK_MS = 500L; const val DRIFT_MS = 15L }
 }

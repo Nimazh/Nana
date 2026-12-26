@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lyrics inside the player (0.13.0). -->
+<resources>
+    <string name="lyrics_empty_title">متنی برای این آهنگ پیدا نشد</string>
+    <string name="lyrics_empty_body">یک فایل ‎.lrc یا ‎.txt به این آهنگ وصل کنید، یا پوشه‌ای را انتخاب کنید که نانا متن‌ها را با نام فایل از آن پیدا کند.</string>
+    <string name="lyrics_empty_body_fixed">این آهنگ متن ندارد.</string>
+    <string name="lyrics_empty_attach">وصل کردن فایل متن</string>
+    <string name="lyrics_empty_folder">تنظیمات پوشهٔ متن‌ها</string>
+    <string name="lyrics_loading">در حال پیدا کردن متن…</string>
+    <string name="lyrics_return">برگشت به خط فعلی</string>
+    <string name="lyrics_play_from">پخش از این خط</string>
+    <string name="lyrics_line_current">خط فعلی</string>
+    <string name="lyrics_unsynced">متن آهنگ · بدون زمان‌بندی</string>
+</resources>

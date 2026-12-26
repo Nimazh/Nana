@@ -38,7 +38,7 @@ import app.Nana.ui.glass.*
 import app.Nana.ui.player.*
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.delay
 
@@ -77,12 +77,14 @@ fun MiniPlayer(
     val progress = LocalDockProgress.current
     // Reports a place only while the capsule rests in the dock: the player never chases a moving start.
     fun spot(set: PlayerMotion.(Rect) -> Unit) = if (motion == null) Modifier else Modifier.onPlaced { if (!motion.engaged) motion.set(it.boundsInRoot()) }
-    fun fading(f: (Float) -> Float) = if (motion == null) Modifier else Modifier.graphicsLayer { alpha = if (motion.engaged && !motion.reduce) f(motion.progress.value) else 1f }
+    fun fading(f: (Float) -> Float) = if (motion == null) Modifier else Modifier.graphicsLayer { alpha = if (motion.engaged && !motion.reduce) f(motion.p()) else 1f }
     if (motion != null) SideEffect { motion.miniArtistAlpha = { (1f - progress() * 2f).coerceIn(0f, 1f) } }
     Row(
         modifier
             .fillMaxSize()
             .then(spot { pill = it })
+            // One soft body with the glass under it: gives way to a finger, and to the landing.
+            .then(if (motion == null) Modifier else Modifier.graphicsLayer { scaleX = motion.squashX(); scaleY = motion.squashY(); translationY = motion.dipY() })
             .clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.cd_open_now_playing), onClick = onOpen)
             .padding(start = 8.dp, end = 4.dp),
@@ -195,8 +197,12 @@ fun AppChrome(
         val reserve = bottomInset + chromeReserve(hasMini)
         // Steps back while the player comes forward: smaller, rounder, dimmer. [contentModifier] wraps this, so the glass
         // sees the content exactly as it looks.
-        Box(contentModifier.fillMaxSize().behindPlayer(motion).nestedScroll(scroll)) {
-            content(PaddingValues(bottom = reserve))
+        Box(contentModifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().behindPlayer(motion).drawBehind { app.Nana.perf.PerfTrace.hit("content.redraw") }.nestedScroll(scroll)) {
+                content(PaddingValues(bottom = reserve))
+            }
+            // The dimming is a layer of its own: only its opacity changes per frame, the lists behind are not drawn again.
+            if (motion != null) Spacer(Modifier.fillMaxSize().graphicsLayer { val p = if (motion.engaged && !motion.reduce) motion.p() else 0f; alpha = MotionMath.scrim(p); stepBack(p) }.background(Color.Black))
         }
         // Scroll edge effect: content fades toward midnight as it passes under the dock, so labels stay legible
         // over bright artwork. A static gradient: drawn once, nothing animates.
@@ -227,14 +233,10 @@ fun AppChrome(
     }
 }
 
-private fun Modifier.behindPlayer(m: PlayerMotion?): Modifier = if (m == null) this else this.graphicsLayer {
-    val p = if (m.engaged && !m.reduce) m.progress.value.coerceIn(0f, 1f) else 0f
+private fun Modifier.behindPlayer(m: PlayerMotion?): Modifier = if (m == null) this else this.graphicsLayer { stepBack(if (m.engaged && !m.reduce) m.p() else 0f) }
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.stepBack(p: Float) {
     val k = MotionMath.depth(p); scaleX = k; scaleY = k
     if (p > 0f) { shape = RoundedCornerShape(MotionSpec.DEPTH_RADIUS_DP.dp.toPx() * MotionMath.window(0f, 0.3f, p)); clip = true } else clip = false
-}.drawWithContent {
-    drawContent()
-    val p = if (m.engaged && !m.reduce) m.progress.value else 0f
-    if (p > 0f) drawRect(Color.Black, alpha = MotionMath.scrim(p))
 }
 
 /** Its own scope, so a theme change redraws the edge without recomposing the chrome around it. */

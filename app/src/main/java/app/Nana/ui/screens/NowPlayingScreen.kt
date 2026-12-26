@@ -2,9 +2,6 @@ package app.Nana.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -49,6 +46,7 @@ import app.Nana.R
 import app.Nana.data.Lyrics
 import app.Nana.data.Track
 import app.Nana.perf.TraceRecompose
+import app.Nana.playback.PlaybackAnchor
 import app.Nana.playback.PlayerUiState
 import app.Nana.ui.components.Artwork
 import app.Nana.ui.components.formatTime
@@ -77,7 +75,10 @@ import app.Nana.ui.theme.Nana
 import app.Nana.ui.theme.Tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 
 class NowPlayingActions(
@@ -120,7 +121,7 @@ fun NowPlayingScreen(
     actions: NowPlayingActions,
     modifier: Modifier = Modifier,
     motion: PlayerMotion? = null,
-    /** Lyrics or queue, shown inside the player and unfolding from the button that opens it. */
+    /** Lyrics or queue, shown inside the player. */
     panel: @Composable (PlayerPanel) -> Unit = {},
     sourceLabel: String = "",
     /** Media3's neighbours (shuffle/repeat applied), revealed while swiping the cover. */
@@ -129,6 +130,8 @@ fun NowPlayingScreen(
     reduceMotion: Boolean = false,
     /** "Party · 3" while a Nana Party is active; replaces the source label and opens the party sheet. */
     partyLabel: String? = null,
+    /** The playback clock. With it the seek bar moves smoothly by itself; without it (still pictures) it follows [position]. */
+    clock: StateFlow<PlaybackAnchor>? = null,
 ) {
     TraceRecompose("NowPlaying.body")
     val ctx = LocalContext.current
@@ -136,15 +139,20 @@ fun NowPlayingScreen(
     // one left content edge.
     val m = motion
     val lyricsOpen = m?.panel == PlayerPanel.LYRICS
-    Box(modifier.fillMaxSize().card(m).drawBehind {
+    // The empty pointer input makes the whole card touchable, so nothing falls through to the lists behind it. It sits inside
+    // the card's clip: around a landing capsule the dock can be used again at once.
+    Box(modifier.fillMaxSize().card(m).then(if (m == null) Modifier else Modifier.pointerInput(Unit) {}).drawBehind {
         if (m == null || m.reduce) backdrop.draw(this)
-        else { val p = m.progress.value; backdrop.draw(this, MotionMath.solid(p), if (p < 1f) m.cardTop(p).coerceAtLeast(0f) else 0f) }
+        else { val p = m.p(); backdrop.draw(this, MotionMath.solid(p), if (p < 1f) m.cardTop(p) else 0f) }
+        // The room gets darker for reading; the cover's colours stay.
+        val w = m?.lyricsP() ?: 0f
+        if (w > 0f) drawRect(Color.Black, alpha = 0.30f * w * MotionMath.solid(m!!.p()))
     }, contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 468.dp)
                 .fillMaxSize()
-                .then(if (m == null) Modifier else Modifier.graphicsLayer { translationY = m.stretch() * 0.6f })
+                .then(if (m == null) Modifier else Modifier.graphicsLayer { translationY = m.surfaceY() })
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp),
@@ -156,24 +164,26 @@ fun NowPlayingScreen(
             val density = LocalDensity.current
             val gap = with(density) { 24.dp.roundToPx() }
             val cap = with(density) { 420.dp.roundToPx() }
-            val bleed = with(density) { 12.dp.roundToPx() }
+            val headTop = with(density) { 2.dp.roundToPx() }; val headHeight = with(density) { 62.dp.roundToPx() }
             val coverDesc = stringResource(R.string.cd_cover_of, track.album.ifBlank { track.title })
             androidx.compose.ui.layout.Layout(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 content = {
-                    if (lyricsOpen) Box(Modifier.layoutId("panel").spot(m) { panelZone = it }.unfold(m!!) { m.lyricsButton }.background(Color.Black.copy(alpha = 0.20f))) {
-                        panel(PlayerPanel.LYRICS)
+                    // Where the cover rests while the lyrics are open, with title and artist beside it.
+                    Spacer(Modifier.layoutId("thumb").size(48.dp).spot(m) { thumb = it })
+                    if (m != null) Box(Modifier.layoutId("panel").spot(m) { lyricsZone = it }.graphicsLayer { alpha = MotionMath.window(0.55f, 0.95f, m.p()); compositingStrategy = CompositingStrategy.ModulateAlpha }) {
+                        LyricsSlot(m, panel)
                     }
                     // The shadow is its own layer under the cover: softer while paused, gone while the cover is small.
                     Box(Modifier.layoutId("shadow").then(if (m == null) Modifier else Modifier.graphicsLayer {
-                        flight(m, size.width); alpha = if (m.p() >= 0.98f) 1f else 0f
+                        flight(m, size.width); alpha = if (m.p() >= 1f) 1f else 0f
                         val lift = ((m.rest.value - MotionSpec.PAUSED_COVER) / (1f - MotionSpec.PAUSED_COVER)).coerceIn(0f, 1f)
-                        shape = CoverShape; clip = false; shadowElevation = (5.dp + 17.dp * lift).toPx() * (1f - m.lyricsP()).coerceIn(0f, 1f)
+                        shape = CoverShape; clip = false; shadowElevation = (5.dp + 17.dp * lift).toPx() * (1f - m.lyricsP())
                     }.background(Color.Black, CoverShape)))
                     BoxWithConstraints(Modifier.layoutId("cover").spot(m) { cover = it }.then(if (m == null) Modifier else Modifier.graphicsLayer {
-                        val k = flight(m, size.width); val p = m.p().coerceIn(0f, 1f); val w = m.lyricsP().coerceIn(0f, 1f)
+                        val k = flight(m, size.width); val p = m.p(); val w = m.lyricsP()
                         // From circle to square. The resting cover isn't clipped: its neighbours slide in beside it.
-                        if (p < 1f || w > 0f) { clip = true; shape = RoundedCornerShape(MotionMath.mix(m.coverSide / 2f, MotionMath.mix(8.dp.toPx(), 7.dp.toPx(), w), MotionMath.ease(0f, 0.85f, p)) / k) } else clip = false
+                        if (p < 1f || w > 0f) { clip = true; shape = RoundedCornerShape(MotionMath.mix(m.coverSide / 2f, MotionMath.mix(8.dp.toPx(), 9.dp.toPx(), w), MotionMath.ease(0f, 0.85f, p)) / k) } else clip = false
                     })) {
                         val side = maxWidth
                         // Swipe the cover: left = next, right = previous. Neighbours sit one cover + 32 dp away, so they
@@ -184,11 +194,10 @@ fun NowPlayingScreen(
                                 contentDescription = if (isCurrent) coverDesc else null)
                         }
                     }
+                    Box(Modifier.layoutId("row").fillMaxWidth()) { TrackRow(track, liked, actions, m) }
                     Column(Modifier.layoutId("controls").fillMaxWidth()) {
-                        TrackRow(track, liked, actions, m)
-                        Spacer(Modifier.height(8.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Box(Modifier.arrives(m, 2, withTitle = true)) { SeekSection(player.durationMs, position, actions.onSeek, m) }
+                            Box(Modifier.arrives(m, 2, withTitle = true)) { SeekSection(player.durationMs, position, { if (player.canSeek) actions.onSeek(it) }, m, clock) }
                             Spacer(Modifier.height(16.dp))
                             Box(Modifier.arrives(m, 3, withTitle = true)) { Transport(player, actions) }
                         }
@@ -196,19 +205,24 @@ fun NowPlayingScreen(
                 },
             ) { measurables, c ->
                 fun find(id: String) = measurables.firstOrNull { it.layoutId == id }
-                val controls = find("controls")!!.measure(c.copy(minHeight = 0))
-                val side = minOf(c.maxWidth, cap, (c.maxHeight - controls.height - gap).coerceAtLeast(0))
+                val row = find("row")!!.measure(c.copy(minHeight = 0)); val controls = find("controls")!!.measure(c.copy(minHeight = 0))
+                val under = row.height + 8.dp.roundToPx()
+                val side = minOf(c.maxWidth, cap, (c.maxHeight - under - controls.height - gap).coerceAtLeast(0))
                 val square = androidx.compose.ui.unit.Constraints.fixed(side, side)
                 val cover = find("cover")!!.measure(square); val shadow = find("shadow")!!.measure(square)
-                val total = side + gap + controls.height
+                val thumb = find("thumb")!!.measure(c.copy(minWidth = 0, minHeight = 0))
+                val total = side + gap + under + controls.height
                 val top = ((c.maxHeight - total) / 2).coerceAtLeast(0)
                 val below = top + side + gap
-                val lyricsZone = find("panel")?.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth + 2 * bleed, (below - bleed).coerceAtLeast(0)))
+                // Between the small header and the seek bar: the words get the cover's place and the title's.
+                val words = find("panel")?.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, (below + under - headHeight).coerceAtLeast(0)))
                 layout(c.maxWidth, c.maxHeight) {
-                    lyricsZone?.placeRelative(-bleed, 0)
+                    thumb.placeRelative(0, headTop)
+                    words?.placeRelative(0, headHeight)
                     shadow.placeRelative((c.maxWidth - side) / 2, top)
                     cover.placeRelative((c.maxWidth - side) / 2, top)
-                    controls.placeRelative(0, below)
+                    row.placeRelative(0, below)
+                    controls.placeRelative(0, below + under)
                 }
             }
             Column(Modifier.fillMaxWidth().arrives(m, 4)) {
@@ -219,21 +233,37 @@ fun NowPlayingScreen(
         }
         if (m != null) {
             Handle(m)
-            if (m.panel == PlayerPanel.QUEUE) {
-                val sheet = LocalPalette.current.sheet
-                Box(Modifier.widthIn(max = 492.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 60.dp, bottom = 12.dp)
-                    .spot(m) { panelZone = it }.unfold(m) { m.queueButton }.background(sheet).pointerInput(Unit) { detectTapGestures { } }) { panel(PlayerPanel.QUEUE) }
-            }
+            QueueSlot(m, panel)
         }
     }
 }
 
+/** Panels come and go in scopes of their own: the player around them is not composed again. */
+@Composable
+private fun LyricsSlot(m: PlayerMotion, panel: @Composable (PlayerPanel) -> Unit) { if (m.lyricsShown) panel(PlayerPanel.LYRICS) }
+
+@Composable
+private fun QueueSlot(m: PlayerMotion, panel: @Composable (PlayerPanel) -> Unit) {
+    if (!m.queueShown) return
+    val sheet = LocalPalette.current.sheet
+    Box(Modifier.widthIn(max = 492.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 60.dp, bottom = 12.dp)
+        .spot(m) { queueZone = it }.unfold(m).background(sheet).pointerInput(Unit) { detectTapGestures { } }) { panel(PlayerPanel.QUEUE) }
+}
+
 // ---------- motion: everything below reads the progress in the draw or placement phase only ----------
 
-/** The card: a rounded window that opens from the capsule to the whole screen. Fully open, nothing is clipped. */
+/**
+ * The card: a rounded window that opens from the capsule to the whole screen. Once it has reached the edges nothing is
+ * clipped, also during the rebound, so no gap can open there. Near the dock the whole card is one soft body with the glass.
+ */
 private fun Modifier.card(m: PlayerMotion?) = if (m == null) this else this.graphicsLayer {
     if (m.reduce) { alpha = m.progress.value.coerceIn(0f, 1f); clip = false }
-    else if (m.clips) { shape = m.cardShape(); clip = true } else clip = false
+    else if (m.clips) {
+        shape = m.cardShape(); clip = true
+        val c = m.from().center
+        if (size.width > 0f && size.height > 0f) transformOrigin = TransformOrigin(c.x / size.width, c.y / size.height)
+        scaleX = m.squashX(); scaleY = m.squashY(); translationY = m.dipY()
+    } else clip = false
 }
 
 /** Remembers where this part rests (without any of its own movement). */
@@ -250,34 +280,35 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.flight(m: PlayerMoti
 /** Controls rise 14 dp and fade in one after another; closing plays the same backwards. */
 private fun Modifier.arrives(m: PlayerMotion?, group: Int, withTitle: Boolean = false) = if (m == null) this else this.graphicsLayer {
     if (!m.reduce) {
-        val t = MotionMath.group(group, m.progress.value)
-        alpha = t; translationY = MotionSpec.RISE_DP.dp.toPx() * (1f - MotionMath.settle(t)) + if (withTitle) m.blockShift() else 0f; compositingStrategy = CompositingStrategy.ModulateAlpha
+        val t = MotionMath.group(group, m.p())
+        alpha = t; translationY = MotionSpec.RISE_DP.dp.toPx() * (1f - MotionMath.settle(t)) + if (withTitle) m.blockShift() else 0f
+        // Like and more belong to the title: with the lyrics open they are up beside it.
+        if (group == 1) { alpha = t * m.headAlpha(); translationY += m.rowShift() }
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }
 
-/** Title and artist travel from the mini-player's lines to their own, scaled as layers (the font never changes). */
+/** Title and artist travel between their three places, scaled as layers (the font never changes). */
 private fun Modifier.travels(m: PlayerMotion?, artist: Boolean, startScale: Float): Modifier = if (m == null) this else this
     .spot(m) { if (artist) this.artist = it else title = it }
     .graphicsLayer {
         val from = if (artist) m.miniArtist else m.miniTitle; val to = if (artist) m.artist else m.title
-        if (m.reduce || from.height <= 0f || to.height <= 0f) return@graphicsLayer
-        val p = MotionMath.textProgress(m.progress.value)
-        if (p >= 1f) return@graphicsLayer
-        val k = MotionMath.mix(startScale, 1f, p)
+        if (from.height <= 0f && m.p() < 1f || to.height <= 0f) return@graphicsLayer
+        if (m.p() >= 1f && m.lyrics.value <= 0f) return@graphicsLayer
+        val k = m.textScale(artist, startScale)
         scaleX = k; scaleY = k; transformOrigin = TransformOrigin(if (m.rtl) 1f else 0f, 0f)
-        translationX = if (m.rtl) (from.right - to.right) * (1f - p) else (from.left - to.left) * (1f - p)
-        translationY = m.textTop(to, from) - to.top
-        if (artist) alpha = MotionMath.mix(m.miniArtistAlpha(), 1f, MotionMath.window(0f, 0.4f, p))
+        translationX = m.textX(artist); translationY = m.textTop(artist) - to.top; alpha = m.textAlpha(artist)
     }
 
-/** A panel grows out of [button]: first its outline, then what is in it. */
+/** The queue grows out of its button and swings a little when it arrives. */
 @Composable
-private fun Modifier.unfold(m: PlayerMotion, button: () -> Rect): Modifier = this.graphicsLayer {
-    val t = m.panelProgress.value.coerceIn(0f, 1f)
+private fun Modifier.unfold(m: PlayerMotion): Modifier = this.graphicsLayer {
+    val raw = m.queue.value; val t = raw.coerceIn(0f, 1f); val shown = MotionMath.window(0.55f, 0.95f, m.p())
     if (m.reduce) { alpha = t; clip = true; shape = PanelShape; return@graphicsLayer }
-    val z = m.panelZone; val b = button()
+    val z = m.queueZone; val b = m.queueButton
     val c = if (b.width > 0f) b.translate(-z.left, -z.top) else Rect(size.width / 2, size.height, size.width / 2, size.height)
-    alpha = MotionMath.window(0f, 0.18f, t); clip = true
+    alpha = MotionMath.window(0f, 0.18f, t) * shown; clip = true
+    val k = 1f + 0.5f * (raw - 1f).coerceAtLeast(0f); scaleX = k; scaleY = k
     shape = WindowShape(MotionMath.mix(c.left, 0f, t), MotionMath.mix(c.top, 0f, t), MotionMath.mix(c.right, size.width, t), MotionMath.mix(c.bottom, size.height, t), MotionMath.mix(c.height / 2f, 26.dp.toPx(), t))
 }
 private val PanelShape = RoundedCornerShape(26.dp)
@@ -300,8 +331,6 @@ private fun Handle(m: PlayerMotion) {
 private fun TopBar(source: String, a: NowPlayingActions, m: PlayerMotion?, party: String? = null) {
     val from = stringResource(R.string.np_playing_from, source)
     Box(Modifier.fillMaxWidth().height(56.dp)) {
-    // Where the cover rests while the lyrics are open: beside the close button.
-    if (m != null) Spacer(Modifier.align(Alignment.CenterStart).padding(start = 44.dp).size(36.dp).spot(m) { thumb = it })
     Row(Modifier.fillMaxSize().arrives(m, 0), verticalAlignment = Alignment.CenterVertically) {
         PlainIcon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.cd_close), a.onBack, iconSize = 28.dp, modifier = Modifier.offset(x = (-12).dp), glass = true)
         if (party != null) {
@@ -319,7 +348,7 @@ private fun TopBar(source: String, a: NowPlayingActions, m: PlayerMotion?, party
         } else Text(
             source, style = MaterialTheme.typography.labelLarge, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).then(if (m == null) Modifier else Modifier.graphicsLayer { alpha = 1f - MotionMath.window(0f, 0.5f, m.lyricsP()) }).semantics { contentDescription = from; heading() },
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = from; heading() },
         )
         PlainIcon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.cd_queue), a.onQueue, modifier = Modifier.offset(x = 12.dp).spot(m) { queueButton = it }, glass = true)
     } }
@@ -331,18 +360,14 @@ private fun TrackRow(track: Track, liked: Boolean, a: NowPlayingActions, m: Play
     // Large text may wrap the title onto a second line; it never overlaps the controls below.
     val big = LocalDensity.current.fontScale > 1.3f
     val type = MaterialTheme.typography
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().spot(m) { trackRow = it }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Text,
                 maxLines = if (big) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, false, type.titleSmall.fontSize.value / type.titleLarge.fontSize.value))
             Spacer(Modifier.height(2.dp))
             Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, true, type.bodySmall.fontSize.value / type.bodyMedium.fontSize.value))
         }
-        PlainIcon(
-            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            stringResource(if (liked) R.string.cd_unlike else R.string.cd_like), a.onLike,
-            tint = if (liked) Nana.Accent else Nana.Text, modifier = Modifier.arrives(m, 1, withTitle = true),
-        )
+        LikeButton(liked, a.onLike, Modifier.arrives(m, 1, withTitle = true))
         Box(Modifier.arrives(m, 1, withTitle = true)) {
             PlainIcon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), { menu = true }, modifier = Modifier.offset(x = 12.dp))
             DropdownMenu(menu, { menu = false }) {
@@ -357,14 +382,26 @@ private fun TrackRow(track: Track, liked: Boolean, a: NowPlayingActions, m: Play
     }
 }
 
+/** The heart fills from its middle and gives one short elastic beat. */
+@Composable
+private fun LikeButton(liked: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val still = LocalReduceMotion.current; val accent = Nana.Accent
+    val fill = androidx.compose.animation.core.animateFloatAsState(if (liked) 1f else 0f, if (still) androidx.compose.animation.core.snap() else if (liked) spring(0.52f, 520f) else spring(0.9f, 700f), label = "like")
+    GlassButton(stringResource(if (liked) R.string.cd_unlike else R.string.cd_like), onClick, modifier, discAtRest = 0f) {
+        Icon(Icons.Rounded.FavoriteBorder, null, tint = Nana.Text, modifier = Modifier.size(24.dp).graphicsLayer { alpha = (1f - fill.value).coerceIn(0f, 1f) })
+        Icon(Icons.Rounded.Favorite, null, tint = accent, modifier = Modifier.size(24.dp).graphicsLayer { val f = fill.value; alpha = (f * 3f).coerceIn(0f, 1f); val k = f.coerceIn(0f, 1.25f); scaleX = k; scaleY = k })
+    }
+}
+
 /**
  * Thin track with a small round thumb and a 48 dp touch area. The thumb and track are drawn from state read in the
  * draw phase: drag moves and position ticks redraw without recomposing; only the time labels recompose, once per
  * shown second. One seek on release; the released position is held until the player confirms it.
  */
 @Composable
-private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit, m: PlayerMotion? = null) {
-    val pos = position.collectAsStateWithLifecycle()
+private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit, m: PlayerMotion? = null, clock: StateFlow<PlaybackAnchor>? = null) {
+    val width = remember { mutableIntStateOf(0) }
+    val pos = if (clock == null) position.collectAsStateWithLifecycle() else rememberSmoothPosition(clock, durationMs, width)
     var drag by remember { mutableStateOf<Float?>(null) }
     var pending by remember { mutableStateOf<Long?>(null) }
     val fraction: () -> Float = {
@@ -404,6 +441,7 @@ private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Lo
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .onSizeChanged { width.intValue = it.width }
                 .pointerInput(durationMs) { detectTapGestures { o -> commit(o.x / size.width) } }
                 .pointerInput(durationMs) {
                     detectHorizontalDragGestures(
@@ -444,6 +482,30 @@ private fun SeekSection(durationMs: Long, position: StateFlow<Long>, onSeek: (Lo
         }
     }
 }
+
+/**
+ * The song's position for drawing. The clock is read again whenever the bar has moved by half a pixel: on a short song at
+ * the display's full rate, on a long one a few times per second. More would draw the same picture again.
+ */
+@Composable
+private fun rememberSmoothPosition(clock: StateFlow<PlaybackAnchor>, durationMs: Long, width: IntState): State<Long> {
+    val out = remember { mutableLongStateOf(clock.value.at(android.os.SystemClock.elapsedRealtime())) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(clock, durationMs, owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            clock.collectLatest { a ->
+                while (true) {
+                    out.longValue = a.at(android.os.SystemClock.elapsedRealtime())
+                    if (!a.advancing) break
+                    val step = seekStepMs(durationMs, width.intValue, a.speed)
+                    if (step < 12) withFrameNanos { } else delay(step)
+                }
+            }
+        }
+    }
+    return out
+}
+internal fun seekStepMs(durationMs: Long, widthPx: Int, speed: Float): Long = if (durationMs <= 0 || widthPx <= 0) 250 else (durationMs / (2.0 * widthPx) / speed.coerceAtLeast(0.1f)).toLong().coerceIn(1, 250)
 
 private val LensEdge = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.95f), 1f to Color.White.copy(alpha = 0.55f))
 
@@ -501,27 +563,16 @@ private fun StateIcon(icon: ImageVector, label: String, on: Boolean, state: Stri
 
 @Composable
 private fun BottomRow(track: Track, hasLyrics: Boolean, a: NowPlayingActions, ctx: Context, m: PlayerMotion? = null) {
-    var explain by remember { mutableStateOf(false) }
-    LaunchedEffect(explain) { if (explain) { delay(3_500); explain = false } }
-    val noLyrics = stringResource(R.string.np_no_lyrics)
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            PlainIcon(Icons.Rounded.Share, stringResource(R.string.cd_share), { share(ctx, track) }, modifier = Modifier.offset(x = (-12).dp))
-            PlainIcon(
-                Icons.Rounded.Lyrics, stringResource(R.string.cd_lyrics),
-                if (hasLyrics) a.onLyrics else ({ explain = true }),
-                tint = if (hasLyrics) Nana.Text else Nana.Disabled,
-                stateDescription = if (hasLyrics) null else noLyrics,
-                modifier = Modifier.spot(m) { lyricsButton = it },
-            )
-            PlainIcon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.cd_add_playlist), a.onAddToPlaylist, modifier = Modifier.offset(x = 12.dp))
-        }
-        AnimatedVisibility(explain, enter = fadeIn(), exit = fadeOut()) {
-            Text(
-                noLyrics, style = MaterialTheme.typography.bodySmall, color = Nana.Muted, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+    val noLyrics = stringResource(R.string.lyrics_empty_title)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        PlainIcon(Icons.Rounded.Share, stringResource(R.string.cd_share), { share(ctx, track) }, modifier = Modifier.offset(x = (-12).dp))
+        // Always opens: without words the panel says so and offers to add some.
+        PlainIcon(
+            Icons.Rounded.Lyrics, stringResource(R.string.cd_lyrics), a.onLyrics,
+            tint = if (m?.panel == PlayerPanel.LYRICS) Nana.Accent else if (hasLyrics) Nana.Text else Nana.Muted,
+            stateDescription = if (hasLyrics) null else noLyrics,
+        )
+        PlainIcon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.cd_add_playlist), a.onAddToPlaylist, modifier = Modifier.offset(x = 12.dp))
     }
 }
 

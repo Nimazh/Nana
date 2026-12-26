@@ -48,7 +48,7 @@ class PlayerPauseTest {
     private fun end() { compose.mainClock.autoAdvance = true; k.scenario.close() }
 
     @Test fun pausingShrinksTheCoverAndPlayingBringsItBack() {
-        start(); open(); val full = m.coverSide; k.play("demo:neon-orchard", false); k.frames(90); assertEquals(full * 0.9f, m.coverSide, 0.5f)
+        start(); open(); val full = m.coverSide; k.play("demo:neon-orchard", false); k.frames(90); assertEquals(full * MotionSpec.PAUSED_COVER, m.coverSide, 0.5f)
         k.play("demo:neon-orchard", true); k.frames(90); assertEquals(full, m.coverSide, 0.5f); end()
     }
 }

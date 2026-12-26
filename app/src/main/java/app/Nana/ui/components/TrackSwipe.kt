@@ -38,6 +38,9 @@ object SwipeDecision {
     }
 }
 
+/** What the last composition showed. Plain fields: nothing observes them. */
+private class Seen(var id: String) { var previous: String? = null; var next: String? = null; var changes = 0 }
+
 /**
  * Swipe left for the next track, right for the previous one, in physical direction (also in RTL). The content follows
  * the finger in the draw phase only and reveals the real neighbour (Media3's queue order). One release commits at most
@@ -75,24 +78,24 @@ fun TrackSwipe(
     fun animateTo(target: Float, velocity: Float = 0f) {
         settle?.cancel()
         settle = scope.launch {
-            animate(drag, target, velocity, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { v, _ -> drag = v }
+            animate(drag, target, velocity, spring(dampingRatio = 0.86f, stiffness = 380f)) { v, _ -> drag = v }
         }
     }
 
-    // The confirmed transition: the old neighbour is now the current track, so shift by one slot and keep settling.
-    var lastId by remember { mutableStateOf(current.id) }
-    LaunchedEffect(current.id) {
-        if (current.id == lastId) return@LaunchedEffect
-        lastId = current.id
-        if (pending != 0) {
-            val d = pending; pending = 0
-            settle?.cancel(); drag += d * step
-            if (reduceMotion) drag = 0f else animateTo(0f)
-        } else if (drag != 0f) {
-            // Playback changed under the finger: drop this gesture and reconcile with Media3.
-            staleUntilUp = true; settle?.cancel(); drag = 0f
-        }
+    // A new song. After a swipe the old neighbour has become the current track, so everything shifts by one slot; after a
+    // button or at a song's end it slides in from the same side. Decided while composing, so no frame shows the new cover
+    // in the wrong place.
+    val seen = remember { Seen(current.id) }
+    if (seen.id != current.id) {
+        val forward = seen.next == current.id; val back = seen.previous == current.id
+        settle?.cancel()
+        if (pending != 0) { drag = if (reduceMotion) 0f else drag + pending * step; pending = 0 }
+        else if (drag != 0f) { staleUntilUp = true; drag = 0f }   // Playback changed under the finger: drop this gesture.
+        else if (!reduceMotion && width > 0f && (forward || back)) drag = if (forward) step else -step
+        seen.id = current.id; seen.changes++
     }
+    SideEffect { seen.previous = previous?.id; seen.next = next?.id }
+    LaunchedEffect(seen.changes) { if (seen.changes > 0 && drag != 0f && pending == 0) animateTo(0f) }
     // A command that Media3 didn't carry out (e.g. the queue changed) settles back.
     LaunchedEffect(pending) { if (pending != 0) { delay(1_500); if (pending != 0) { pending = 0; animateTo(0f) } } }
 

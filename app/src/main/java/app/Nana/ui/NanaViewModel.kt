@@ -110,6 +110,7 @@ class NanaViewModel(app: Application) : AndroidViewModel(app) {
 
     val player: StateFlow<PlayerUiState> = c.player.state
     val position: StateFlow<Long> = c.player.position
+    val clock: StateFlow<app.Nana.playback.PlaybackAnchor> = c.player.clock
 
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = _notice
