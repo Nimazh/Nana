@@ -2,6 +2,10 @@
 
 Nana is a native Android music player built with Kotlin, Jetpack Compose, Media3, Room and DataStore. Playback and personal profiles work offline. Google sign-in is optional; see [setup](docs/FIREBASE_SETUP.md).
 
+## 0.14.0: Listening Activity and high-fidelity audio
+
+Real listening time with goals, charts, streaks and shareable reports, stored only on the phone. Formats are read from the files themselves; files over 16 bits keep all their bits on the way to Android; ALAC and AIFF play on every phone. See [definitions, format table, measurements and limits](docs/LISTENING_HIFI_0.14.0.md).
+
 ## 0.12.0: Liquid Glass player motion
 
 The mini-player opens into Now Playing as one object that follows the finger, made of glass that bends light on Android 13 and later. See [glass route, motion values, measurements and limits](docs/LIQUID_GLASS_0.12.0.md). Local Party (0.10.0) and Online Party (0.11.0) are included.

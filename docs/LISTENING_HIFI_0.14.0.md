@@ -25,7 +25,7 @@
 
 ## 2. Format detection and playback
 
-Read from the file's own headers; name, extension and MIME type are ignored. 24 files made with ffmpeg were compared with ffprobe: codec, sample rate, channels, bit depth, duration and bitrate agree within the tolerances in `AudioProbeTest`. 1,560 randomly damaged files did not crash it.
+Read from the file's own headers; name, extension and MIME type are ignored. 26 files made with ffmpeg were compared with ffprobe: codec, sample rate, channels, bit depth, duration and bitrate agree within the tolerances in `AudioProbeTest`. 1,560 randomly damaged files did not crash it.
 
 | Format | Recognized | Playback in 0.14.0 | Checked here |
 |---|---|---|---|
