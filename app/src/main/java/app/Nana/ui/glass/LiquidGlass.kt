@@ -75,8 +75,8 @@ object GlassTone {
         val k = min(1f, sqrt(cap / y))
         return Color(r * k, g * k, b * k)
     }
-    /** The lightest neutral the glass can reach under a selected icon (lens included): accents must be legible on it. */
-    val worst: Color = sqrt(CEILING).let { g -> (g + (1f - g) * LENS_FILL).let { Color(it, it, it) } }
+    /** The lightest neutral any of the three looks reaches under a selected icon, lens included: accents must be legible on it. */
+    val worst: Color = Color(0.232f, 0.232f, 0.232f)
 }
 
 internal const val LIQUID_AGSL = """
@@ -95,17 +95,17 @@ uniform float2 light;
 uniform float glow;
 uniform float dp;
 
-float box(float2 p, float4 r, float rad) {
+float box(float2 p, float4 r, float rad, float sq) {
     float2 q = abs(p - (r.xy + r.zw) * 0.5) - (r.zw - r.xy) * 0.5 + rad;
     float2 m = max(q, float2(0.0));
     float2 s = m * m;
-    float corner = mix(length(m), sqrt(sqrt(dot(s, s))), squircle);
+    float corner = mix(length(m), sqrt(sqrt(dot(s, s))), sq);
     return min(max(q.x, q.y), 0.0) + corner - rad;
 }
-float dock(float2 p) { return min(box(p, a, radius.x), box(p, b, radius.y)); }
+float dock(float2 p) { return min(box(p, a, radius.x, 0.0), box(p, b, radius.y, 0.0)); }
 float field(float2 p) {
     float d = dock(p);
-    float e = box(p, c, radius.z);
+    float e = box(p, c, radius.z, squircle);
     float h = clamp(0.5 + 0.5 * (e - d) / merge, 0.0, 1.0);
     return mix(e, d, h) - merge * h * (1.0 - h);
 }
@@ -119,7 +119,7 @@ float3 tone(float3 k, float depth) {
 half4 main(float2 p) {
     float d = field(p);
     float dd = dock(p);
-    float de = box(p, c, radius.z);
+    float de = box(p, c, radius.z, squircle);
     float near = clamp(0.5 + 0.5 * (dd - de) / max(merge, 1.0), 0.0, 1.0);
     float show = mix(fade.x, fade.z, near);
     if (d > 0.5) {
@@ -207,13 +207,15 @@ class GlassPieces {
 }
 
 /** How the glass feels right now: where the light comes from and how strained the liquid is. */
-class GlassMood { var merge = 0f; var lightX = -0.45f; var lightY = -0.89f; var strain = 0f; var moving = false }
+class GlassMood { var merge = 0f; var lightX = -0.45f; var lightY = -0.89f; var strain = 0f; var moving = false
+    /** 0 = round ends (dock, resting capsule), up to 0.2 = Apple's continuous corners (the growing card). */
+    var squircle = 0f }
 
 /**
  * Draws one group of glass pieces. The shader, blur and arrays are created once; a frame only updates uniforms. (The
  * platform wraps changed uniforms in a new small RenderEffect; when nothing changed, the old one is kept.)
  */
-class GlassRenderer(private val backdrop: GlassBackdrop?, private val layer: GraphicsLayer?, wanted: GlassTier, private val density: Density) {
+class GlassRenderer(private val backdrop: GlassBackdrop?, private val layer: GraphicsLayer?, wanted: GlassTier, private val density: Density, private val opaque: Boolean = false) {
     val pieces = GlassPieces()
     val mood = GlassMood()
     private val dp = density.density
@@ -267,7 +269,7 @@ class GlassRenderer(private val backdrop: GlassBackdrop?, private val layer: Gra
             }
             GlassTier.SOLID -> for (i in 0..2) if (pieces.on(i)) {
                 shadow(i)
-                drawRoundRect(palette.glassFallback, at(i), size(i), corner(i), alpha = pieces.fade[i])
+                drawRoundRect(if (opaque) palette.glassFallback.copy(alpha = 1f) else palette.glassFallback, at(i), size(i), corner(i), alpha = pieces.fade[i])
                 rim(i)
             }
         }
@@ -313,7 +315,7 @@ internal class LiquidEffect private constructor(private val dp: Float) {
     fun update(p: GlassPieces, m: GlassMood, left: Int, top: Int): RenderEffect {
         for (i in 0..11) now[i] = p.rect[i] - if (i and 1 == 0) left else top
         for (i in 0..2) { now[12 + i] = p.radius[i]; now[15 + i] = p.fade[i] }
-        now[18] = max(m.merge, 0.001f); now[19] = 0.22f; now[20] = 15f * dp
+        now[18] = max(m.merge, 0.001f); now[19] = m.squircle; now[20] = 15f * dp
         // Under strain the edge bends a little more, never enough to smear.
         val s = m.strain.coerceIn(0f, 1f)
         now[21] = 20f * dp * (1f + 0.35f * s); now[22] = 0.10f + 0.06f * s
@@ -340,7 +342,7 @@ fun rememberGlassRenderer(): GlassRenderer {
     val cfg = LocalGlass.current; val density = androidx.compose.ui.platform.LocalDensity.current
     val tier = cfg.tier
     val layer = if (tier == GlassTier.SOLID) null else rememberGraphicsLayer()
-    val r = remember(cfg.backdrop, layer, tier, density) { GlassRenderer(cfg.backdrop, layer, tier, density) }
+    val r = remember(cfg.backdrop, layer, tier, density, cfg.enabled) { GlassRenderer(cfg.backdrop, layer, tier, density, opaque = !cfg.enabled) }
     DisposableEffect(r) { if (tier != GlassTier.SOLID) cfg.backdrop?.surfaces?.add(r); onDispose { cfg.backdrop?.surfaces?.remove(r) } }
     return r
 }

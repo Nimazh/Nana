@@ -50,7 +50,7 @@ object MotionSpec {
     const val DEPTH_SCALE = 0.94f; const val DEPTH_RADIUS_DP = 24f; const val DEPTH_SCRIM = 0.30f
     const val DOCK_SINK_DP = 12f; const val RISE_DP = 14f; const val SHEET_RADIUS_DP = 38f
     /** Largest smooth-minimum radius of the drop between capsule and dock. */
-    const val DROP_DP = 30f; const val LIFT_DP = 7f
+    const val DROP_DP = 40f; const val LIFT_DP = 4f
     const val REDUCED_MS = 150
     private const val DONE = 0.0005f
 
@@ -68,8 +68,6 @@ object MotionMath {
     /** Glass turns into the cover's gradient between 0.15 and 0.6, so nothing on the full player sits on glass. */
     fun solid(p: Float) = window(0.15f, 0.60f, p)
     fun miniControls(p: Float) = 1f - window(0f, 0.20f, p)
-    /** Mini title hands over to the travelling title while both are in the same place. */
-    fun miniText(p: Float) = 1f - window(0f, 0.08f, p)
     fun scrim(p: Float) = MotionSpec.DEPTH_SCRIM * p.coerceIn(0f, 1f)
     fun depth(p: Float) = mix(1f, MotionSpec.DEPTH_SCALE, p.coerceIn(0f, 1f))
     fun dockSink(p: Float) = ease(0f, 0.30f, p)
@@ -78,8 +76,9 @@ object MotionMath {
     fun drop(p: Float) = ease(0f, 0.07f, p) * (1f - ease(0.16f, 0.40f, p))
 
     const val GROUPS = 5
-    /** Controls arrive 25 ms apart at the spring's speed; the last one lands exactly with the sheet. */
-    fun group(i: Int, p: Float): Float { val s = 0.5f + 0.07f * i.coerceIn(0, GROUPS - 1); return window(s, s + 0.22f, p) }
+    /** Where the opening spring is 0, 25, 50, 75 and 100 ms after passing the middle: controls arrive 25 ms apart. */
+    internal val ARRIVALS = floatArrayOf(0.50f, 0.667f, 0.79f, 0.877f, 0.935f)
+    fun group(i: Int, p: Float): Float { val s = ARRIVALS[i.coerceIn(0, GROUPS - 1)]; return window(s, minOf(s + 0.28f, 1f), p) }
     /** Position of a spring with damping 0.8 at time [t] of its travel, scaled to end exactly at 1. */
     fun settle(t: Float): Float {
         if (t <= 0f) return 0f; if (t >= 1f) return 1f
@@ -92,7 +91,7 @@ object MotionMath {
     fun textProgress(p: Float) = p.coerceIn(0f, 1f)
 
     /** A quadratic path from [a] to [b]; the control point lies a little to the side, so the cover flies a gentle arc. */
-    fun arcX(ax: Float, ay: Float, bx: Float, by: Float, t: Float): Float { val cx = (ax + bx) / 2f - (by - ay) * 0.10f * if (bx >= ax) -1f else 1f; return bezier(ax, cx, bx, t) }
+    fun arcX(ax: Float, ay: Float, bx: Float, by: Float, t: Float): Float { val cx = (ax + bx) / 2f + abs(by - ay) * 0.07f * if (bx >= ax) 1f else -1f; return bezier(ax, cx, bx, t) }
     fun arcY(ay: Float, by: Float, t: Float): Float = bezier(ay, (ay + by) / 2f + abs(by - ay) * 0.04f, by, t)
     private fun bezier(a: Float, c: Float, b: Float, t: Float) = if (t in 0f..1f) { val u = 1f - t; u * u * a + 2f * u * t * c + t * t * b } else mix(a, b, t)
 
@@ -168,7 +167,9 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
     fun cardTop(p: Float = p()) = MotionMath.mix(from().top, 0f, p.coerceIn(-0.03f, 1f)) + (if (p <= 0f) pull.value else 0f)
     /** The lower edge first lifts off the dock like a drop, then runs down to the screen's edge. */
     fun cardBottom(p: Float = p()): Float { val q = p.coerceIn(-0.03f, 1f); val lift = px(MotionSpec.LIFT_DP) * MotionMath.ease(0f, 0.14f, q) * (1f - MotionMath.window(0.24f, 0.5f, q))
-        return MotionMath.mix(from().bottom, root.height, MotionMath.ease(0.22f, 1f, q)) - lift + (if (p <= 0f) pull.value else 0f) }
+        val edge = MotionMath.mix(from().bottom, root.height, MotionMath.ease(0.22f, 1f, q)) - lift + (if (p <= 0f) pull.value else 0f)
+        // Never cuts through the lines under the cover.
+        return if (q <= 0f || q >= 1f || artist.height <= 0f || miniArtist.height <= 0f) edge else maxOf(edge, minOf(textTop(artist, miniArtist) + artist.height + px(10f) * MotionMath.window(0f, 0.1f, q), root.height)) }
     fun cardRadius(p: Float = p()): Float { val q = p.coerceIn(0f, 1f); val start = from().height / 2f; val mid = px(MotionSpec.SHEET_RADIUS_DP)
         return if (q < 0.4f) MotionMath.mix(start, mid, q / 0.4f) else MotionMath.mix(mid, screenRadius, MotionMath.ease(0.86f, 1f, q)) }
     fun cardShape(): WindowShape { val p = p(); return WindowShape(cardL(p), cardTop(p), cardR(p), cardBottom(p), cardRadius(p)) }
@@ -183,15 +184,17 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
     private fun coverEndY(w: Float) = MotionMath.mix(cover.center.y, thumb.center.y, w)
 
     /** How far the lines under the cover must step down so the growing cover never runs over them. */
-    fun textDrop(end: Rect, start: Rect): Float { val p = MotionMath.textProgress(p()); val y = MotionMath.mix(start.top, end.top, p)
-        val floor = coverY() + coverSide / 2f + px(12f) + if (end === artist) title.height else 0f
-        return y + (floor - y).coerceAtLeast(0f) * MotionMath.ease(0.02f, 0.16f, p) * (1f - MotionMath.window(0.9f, 1f, p)) }
+    fun textTop(end: Rect, start: Rect): Float { val p = MotionMath.textProgress(p()); val y = MotionMath.mix(start.top, end.top, p)
+        val floor = coverY() + coverSide / 2f + px(12f) + if (end === artist) title.height * MotionMath.mix(0.75f, 1f, p) else 0f
+        return y + (floor - y).coerceAtLeast(0f) * MotionMath.ease(0.02f, 0.16f, p) * (1f - MotionMath.window(0.92f, 1f, p)) }
+    /** Everything under the cover moves as one block with the title, so nothing slides over anything else. */
+    fun blockShift(): Float = if (reduce || title.height <= 0f || miniTitle.height <= 0f || p() >= 1f) 0f else (textTop(title, miniTitle) - title.top).coerceAtLeast(0f)
 
     // ---------------- glass ----------------
     fun fillGlass(pieces: GlassPieces, mood: GlassMood) {
         val p = p()
-        if (!engaged || reduce) { mood.merge = 0f; mood.strain = 0f; mood.moving = false; mood.lightX = -0.45f; mood.lightY = -0.89f; return }
-        mood.moving = true
+        if (!engaged || reduce) { mood.merge = 0f; mood.strain = 0f; mood.moving = false; mood.squircle = 0f; mood.lightX = -0.45f; mood.lightY = -0.89f; return }
+        mood.moving = true; mood.squircle = 0.2f * MotionMath.window(0.05f, 0.35f, p)
         mood.merge = px(MotionSpec.DROP_DP) * MotionMath.drop(p)
         val speed = abs(progress.velocity) * travel / density.density
         mood.strain = (speed / 4_000f).coerceIn(0f, 1f)
@@ -251,10 +254,13 @@ class PlayerMotion(private val scope: CoroutineScope, val density: Density) {
     suspend fun playing(on: Boolean) { val to = if (on) 1f else MotionSpec.PAUSED_COVER; if (reduce) rest.snapTo(1f) else rest.animateTo(to, spring(MotionSpec.STAGGER_DAMPING, MotionSpec.OPEN_STIFFNESS, 0.0005f)) }
 }
 
+/** Lets tests look at the running motion. */
+internal object MotionProbe { var latest: java.lang.ref.WeakReference<PlayerMotion>? = null }
+
 @Composable
 fun rememberPlayerMotion(density: Density, reduce: Boolean): PlayerMotion {
     val scope = rememberCoroutineScope()
-    return remember(density) { PlayerMotion(scope, density) }.also { it.reduce = reduce }
+    return remember(density) { PlayerMotion(scope, density).also { MotionProbe.latest = java.lang.ref.WeakReference(it) } }.also { it.reduce = reduce }
 }
 
 /**

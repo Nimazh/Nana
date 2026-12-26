@@ -3,3 +3,10 @@
 # When a device is available, replace this file with the generated baseline-prof.txt (see README).
 HSPLapp/Nana/**->**(**)**
 Lapp/Nana/**;
+# 0.12.0: the player's motion (springs, drags, recorded layers) runs through these library classes from the first tap.
+HSPLandroidx/compose/animation/core/Animatable**->**(**)**
+HSPLandroidx/compose/animation/core/Spring**->**(**)**
+HSPLandroidx/compose/animation/core/FloatSpringSpec**->**(**)**
+HSPLandroidx/compose/ui/graphics/layer/**->**(**)**
+HSPLandroidx/compose/foundation/gestures/DragGestureDetectorKt**->**(**)**
+HSPLandroidx/compose/ui/input/pointer/util/VelocityTracker**->**(**)**

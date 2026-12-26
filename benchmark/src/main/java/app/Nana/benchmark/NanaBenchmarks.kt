@@ -83,4 +83,25 @@ class NanaBenchmarks(private val glass: Boolean) {
         startupMode = StartupMode.WARM, compilationMode = compilation,
         setupBlock = { launch(glass, tracks = 2000); ensurePlaying(); openLibrary() },
     ) { flingLibrary(times = 3) }
+
+    /** 0.12.0: opening and closing the player. */
+    @Test fun glassPlayerOpenClose() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 8,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { playerOpenClose() }
+
+    /** 0.12.0: finger and spring frames of closing by hand. */
+    @Test fun glassPlayerDragDismiss() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 8,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { playerDragDismiss() }
+
+    /** 0.12.0: the lyrics panel. */
+    @Test fun glassPlayerLyrics() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 8,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { lyricsPanel() }
 }

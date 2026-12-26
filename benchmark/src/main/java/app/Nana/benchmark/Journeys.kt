@@ -135,3 +135,16 @@ fun androidx.benchmark.macro.MacrobenchmarkScope.swipeCover() {
     cover.swipe(androidx.test.uiautomator.Direction.LEFT, 0.6f); device.waitForIdle()
     device.swipe(b.left + b.width() / 6, b.centerY(), b.right - b.width() / 6, b.centerY(), 14); device.waitForIdle()
 }
+
+/** 0.12.0: tap the capsule to open, Back to close: both springs of the player. */
+fun MacrobenchmarkScope.playerOpenClose(times: Int = 5) = repeat(times) { if (!openNowPlaying()) return; device.waitForIdle(); device.pressBack(); device.wait(Until.hasObject(By.desc("Home")), WAIT); device.waitForIdle() }
+
+/** 0.12.0: a slow drag past the closing line, then a short flick, both from the top bar. */
+fun MacrobenchmarkScope.playerDragDismiss(times: Int = 3) = repeat(times) {
+    val x = device.displayWidth / 2; val y = device.displayHeight / 14
+    if (!openNowPlaying()) return; device.waitForIdle(); device.swipe(x, y, x, device.displayHeight * 7 / 10, 60); device.waitForIdle()
+    if (!openNowPlaying()) return; device.waitForIdle(); device.swipe(x, y, x, device.displayHeight * 4 / 10, 8); device.waitForIdle()
+}
+
+/** 0.12.0: lyrics unfold and fold, the cover flies to the top bar and back. The demo library's first songs have words. */
+fun MacrobenchmarkScope.lyricsPanel(times: Int = 4) { if (!openNowPlaying()) return; repeat(times * 2) { device.findObject(By.desc("Lyrics"))?.click(); device.waitForIdle() }; device.pressBack(); device.waitForIdle() }

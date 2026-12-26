@@ -47,7 +47,7 @@ class PlayerMotionPerfTest {
         val f = app.container.player.javaClass.getDeclaredField("_state").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (f.get(app.container.player) as MutableStateFlow<PlayerUiState>).value = s
     }
-    private fun frame() = compose.mainClock.advanceTimeByFrame()
+    private fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(android.os.Looper.getMainLooper()).idle(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
     private val root get() = compose.onAllNodes(isRoot()).onFirst()
 
     private fun sample(name: String, frames: Int, strict: Boolean, step: (Int) -> Unit = {}) {

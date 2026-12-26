@@ -96,7 +96,7 @@ fun MiniPlayer(
                 // The title always stays visible. As the bar minimizes only the artist fades out, and the title slides to the
                 // vertical centre. Both read the dock progress in layout/draw only, so the animation never recomposes this.
                 Layout(
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp).then(fading(MotionMath::miniText)),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp).then(fading { 0f }),
                     content = {
                         Text(t.title, style = MaterialTheme.typography.titleSmall, color = Nana.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = if (isCurrent) spot { miniTitle = it } else Modifier)

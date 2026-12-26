@@ -210,7 +210,7 @@ private fun MainUi(vm: NanaViewModel, prefs: Prefs, actions: ActivityActions) {
     val pagerPosition: (() -> Float)? = if (pagerVisible) remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } } else null
 
     val view = LocalView.current
-    val open = remember(vm) { { vm.nowPlayingOpen = true } }
+    val open = remember(vm, motion) { { vm.nowPlayingOpen = true; motion.request(true) } }
     CompositionLocalProvider(LocalGlass provides glass, LocalTabPagerPosition provides pagerPosition, LocalReduceMotion provides reduceMotion) {
         Box(Modifier.fillMaxSize().themedBackground().onSizeChanged { motion.root = Size(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(motion, view) { playerDrag(motion, view, { vm.canDragPlayer }) { vm.nowPlayingOpen = it } }) {
@@ -253,32 +253,15 @@ private fun PlayerHost(
     vm: NanaViewModel, lib: LibraryState, player: app.Nana.playback.PlayerUiState, current: Track?, prefs: Prefs, motion: PlayerMotion,
     previousTrack: Track?, nextTrack: Track?, partyLabel: String?, reduceMotion: Boolean,
 ) {
+    PlayerSignals(vm, player.isPlaying || player.buffering && player.playWhenReady, current != null, motion, reduceMotion)
     val view = LocalView.current
-    LaunchedEffect(current == null) { if (current == null) { vm.nowPlayingOpen = false; motion.reset() } }
-    LaunchedEffect(vm.nowPlayingOpen) { if (current != null || !vm.nowPlayingOpen) motion.request(vm.nowPlayingOpen) }
-    LaunchedEffect(player.isPlaying, reduceMotion) { motion.playing(player.isPlaying || player.buffering && player.playWhenReady) }
-    LaunchedEffect(vm.lyricsOpen, vm.queueOpen) { motion.showPanel(if (vm.queueOpen) PlayerPanel.QUEUE else if (vm.lyricsOpen) PlayerPanel.LYRICS else PlayerPanel.NONE) }
-    LaunchedEffect(motion.engaged) { if (!motion.engaged) { vm.lyricsOpen = false; vm.queueOpen = false } }
-    DisposableEffect(view) {
-        motion.docked = { view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else android.view.HapticFeedbackConstants.CLOCK_TICK) }
-        onDispose { motion.docked = null }
-    }
-    // Android 14+ sends the swipe as it happens; older versions only the final Back, which closes on the spring.
-    PredictiveBackHandler(enabled = vm.nowPlayingOpen) { swipe ->
-        try {
-            val panel = vm.lyricsOpen || vm.queueOpen
-            swipe.collect { if (!panel) motion.preview(it.progress) }
-            if (panel) { vm.lyricsOpen = false; vm.queueOpen = false } else { vm.nowPlayingOpen = false; motion.release(false, 0f) }
-        } catch (c: kotlinx.coroutines.CancellationException) {
-            if (vm.nowPlayingOpen) motion.release(true, 0f)
-            throw c
-        }
-    }
+    // Colours and words are looked up when a song starts, not when the player opens: both are there for the first frame.
+    val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(current) else null
+    val lyrics = rememberLyrics(current, vm::loadLyrics)
     val t = current ?: return
     if (!motion.ready && !motion.engaged) return
     if (android.os.Build.VERSION.SDK_INT >= 31) SideEffect { motion.screenRadius = view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f }
     app.Nana.perf.TraceRecompose("NowPlaying.background")
-    val lyrics = rememberLyrics(t, vm::loadLyrics)
     // The next song may have no words: the panel folds away instead of staying empty.
     LaunchedEffect(t.id, lyrics == null) { if (vm.lyricsOpen && lyrics == null) { kotlinx.coroutines.delay(700); vm.lyricsOpen = false } }
     val all = stringResource(R.string.np_source_all)
@@ -287,7 +270,6 @@ private fun PlayerHost(
     val source = remember(player.queue, lib) { playingFrom(player.queue.map { it.mediaId }, lib, all, likedName, queueName) }
     // Backdrop: a soft gradient from the cover (default), plain black or the plain theme background.
     val palette = LocalPalette.current
-    val swatches = if (prefs.playerBackground == PlayerBackground.ARTWORK_GRADIENT) rememberCoverSwatches(t) else null
     val base = if (prefs.playerBackground == PlayerBackground.PLAIN_BLACK) Color.Black else palette.bg
     val target = when {
         prefs.playerBackground != PlayerBackground.ARTWORK_GRADIENT -> NowPlayingGradient.flat(base)
@@ -312,12 +294,39 @@ private fun PlayerHost(
         backdrop = backdrop, actions = actions, partyLabel = partyLabel, motion = motion, sourceLabel = source,
         previousTrack = previousTrack, nextTrack = nextTrack, reduceMotion = reduceMotion,
         // Prepared under the finger, but placed (visible, touchable) only once the player is really on its way.
-        modifier = Modifier.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
+        // The empty pointer input makes the whole player touchable: nothing falls through to the lists behind it.
+        modifier = Modifier.pointerInput(Unit) {}.layout { measurable, c -> val p = measurable.measure(c); layout(p.width, p.height) { if (motion.engaged) p.place(0, 0) } },
         panel = { which ->
             if (which == PlayerPanel.QUEUE) QueueContent(player, vm::trackFor, QueueActions(vm::skipTo, vm::moveQueue, vm::removeFromQueue, vm::cycleRepeat, vm::toggleShuffle), Modifier.fillMaxSize().padding(top = 16.dp))
             else lyrics?.let { l -> LyricsPanel(vm, t, l) }
         },
     )
+}
+
+/** Flags, Back and haptics in their own scope: a change of direction never recomposes the player. */
+@Composable
+private fun PlayerSignals(vm: NanaViewModel, playing: Boolean, hasTrack: Boolean, motion: PlayerMotion, reduceMotion: Boolean) {
+    val view = LocalView.current
+    LaunchedEffect(hasTrack) { if (!hasTrack) { vm.nowPlayingOpen = false; motion.reset() } }
+    LaunchedEffect(vm.nowPlayingOpen) { if (hasTrack || !vm.nowPlayingOpen) motion.request(vm.nowPlayingOpen) }
+    LaunchedEffect(playing, reduceMotion) { motion.playing(playing) }
+    LaunchedEffect(vm.lyricsOpen, vm.queueOpen) { motion.showPanel(if (vm.queueOpen) PlayerPanel.QUEUE else if (vm.lyricsOpen) PlayerPanel.LYRICS else PlayerPanel.NONE) }
+    LaunchedEffect(motion.engaged) { if (!motion.engaged) { vm.lyricsOpen = false; vm.queueOpen = false } }
+    DisposableEffect(view) {
+        motion.docked = { view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else android.view.HapticFeedbackConstants.CLOCK_TICK) }
+        onDispose { motion.docked = null }
+    }
+    // Android 14+ sends the swipe as it happens; older versions only the final Back, which closes on the spring.
+    PredictiveBackHandler(enabled = vm.nowPlayingOpen) { swipe ->
+        try {
+            val panel = vm.lyricsOpen || vm.queueOpen
+            swipe.collect { if (!panel) motion.preview(it.progress) }
+            if (panel) { vm.lyricsOpen = false; vm.queueOpen = false } else { vm.nowPlayingOpen = false; motion.release(false, 0f) }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            if (vm.nowPlayingOpen) motion.release(true, 0f)
+            throw c
+        }
+    }
 }
 
 @Composable

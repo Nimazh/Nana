@@ -70,9 +70,12 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1536m"
+                // A fresh process per class: several Android versions in one process keep each runtime's memory.
+                it.setForkEvery(1)
                 // Robolectric's Conscrypt TLS server (Nana Party loopback tests) reflects into java.net on JDK 17.
                 it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
                 it.systemProperty("perf.label", System.getProperty("perf.label") ?: "run")
+                it.systemProperty("nana.film", System.getProperty("nana.film") ?: "0")
             }
         }
     }

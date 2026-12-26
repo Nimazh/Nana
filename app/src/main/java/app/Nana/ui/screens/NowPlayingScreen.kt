@@ -188,9 +188,9 @@ fun NowPlayingScreen(
                         TrackRow(track, liked, actions, m)
                         Spacer(Modifier.height(8.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Box(Modifier.arrives(m, 2)) { SeekSection(player.durationMs, position, actions.onSeek, m) }
+                            Box(Modifier.arrives(m, 2, withTitle = true)) { SeekSection(player.durationMs, position, actions.onSeek, m) }
                             Spacer(Modifier.height(16.dp))
-                            Box(Modifier.arrives(m, 3)) { Transport(player, actions) }
+                            Box(Modifier.arrives(m, 3, withTitle = true)) { Transport(player, actions) }
                         }
                     }
                 },
@@ -248,26 +248,26 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.flight(m: PlayerMoti
 }
 
 /** Controls rise 14 dp and fade in one after another; closing plays the same backwards. */
-private fun Modifier.arrives(m: PlayerMotion?, group: Int) = if (m == null) this else this.graphicsLayer {
+private fun Modifier.arrives(m: PlayerMotion?, group: Int, withTitle: Boolean = false) = if (m == null) this else this.graphicsLayer {
     if (!m.reduce) {
         val t = MotionMath.group(group, m.progress.value)
-        alpha = t; translationY = MotionSpec.RISE_DP.dp.toPx() * (1f - MotionMath.settle(t)); compositingStrategy = CompositingStrategy.ModulateAlpha
+        alpha = t; translationY = MotionSpec.RISE_DP.dp.toPx() * (1f - MotionMath.settle(t)) + if (withTitle) m.blockShift() else 0f; compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }
 
 /** Title and artist travel from the mini-player's lines to their own, scaled as layers (the font never changes). */
-private fun Modifier.travels(m: PlayerMotion?, artist: Boolean): Modifier = if (m == null) this else this
+private fun Modifier.travels(m: PlayerMotion?, artist: Boolean, startScale: Float): Modifier = if (m == null) this else this
     .spot(m) { if (artist) this.artist = it else title = it }
     .graphicsLayer {
         val from = if (artist) m.miniArtist else m.miniTitle; val to = if (artist) m.artist else m.title
         if (m.reduce || from.height <= 0f || to.height <= 0f) return@graphicsLayer
         val p = MotionMath.textProgress(m.progress.value)
         if (p >= 1f) return@graphicsLayer
-        val k = MotionMath.mix((from.height / to.height).coerceAtMost(1f), 1f, p)
+        val k = MotionMath.mix(startScale, 1f, p)
         scaleX = k; scaleY = k; transformOrigin = TransformOrigin(if (m.rtl) 1f else 0f, 0f)
         translationX = if (m.rtl) (from.right - to.right) * (1f - p) else (from.left - to.left) * (1f - p)
-        translationY = m.textDrop(to, from) - to.top
-        alpha = MotionMath.window(0f, 0.08f, p) * if (artist) MotionMath.mix(m.miniArtistAlpha(), 1f, MotionMath.window(0f, 0.4f, p)) else 1f
+        translationY = m.textTop(to, from) - to.top
+        if (artist) alpha = MotionMath.mix(m.miniArtistAlpha(), 1f, MotionMath.window(0f, 0.4f, p))
     }
 
 /** A panel grows out of [button]: first its outline, then what is in it. */
@@ -330,19 +330,20 @@ private fun TrackRow(track: Track, liked: Boolean, a: NowPlayingActions, m: Play
     var menu by remember { mutableStateOf(false) }
     // Large text may wrap the title onto a second line; it never overlaps the controls below.
     val big = LocalDensity.current.fontScale > 1.3f
+    val type = MaterialTheme.typography
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Nana.Text,
-                maxLines = if (big) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, artist = false))
+                maxLines = if (big) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, false, type.titleSmall.fontSize.value / type.titleLarge.fontSize.value))
             Spacer(Modifier.height(2.dp))
-            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, artist = true))
+            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.travels(m, true, type.bodySmall.fontSize.value / type.bodyMedium.fontSize.value))
         }
         PlainIcon(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             stringResource(if (liked) R.string.cd_unlike else R.string.cd_like), a.onLike,
-            tint = if (liked) Nana.Accent else Nana.Text, modifier = Modifier.arrives(m, 1),
+            tint = if (liked) Nana.Accent else Nana.Text, modifier = Modifier.arrives(m, 1, withTitle = true),
         )
-        Box(Modifier.arrives(m, 1)) {
+        Box(Modifier.arrives(m, 1, withTitle = true)) {
             PlainIcon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), { menu = true }, modifier = Modifier.offset(x = 12.dp))
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.menu_go_album)) }, { menu = false; a.onGoAlbum() })
