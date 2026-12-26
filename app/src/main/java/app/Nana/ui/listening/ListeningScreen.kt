@@ -142,7 +142,7 @@ private fun Periods(ui: ListeningUi, a: ListeningActions, openRange: () -> Unit)
 @Composable
 private fun ChartSection(ui: ListeningUi, a: ListeningActions) {
     val t = rememberListeningText(ui.cal); val r = ui.report; var picked by remember(ui.period) { mutableIntStateOf(-1) }
-    val bars = remember(r.bars, t) { r.bars.map { ChartBar(it.ms, it.known, it.current, t.axis(r.period, it), t.bar(it)) } }
+    val bars = remember(r.bars, t) { r.bars.map { ChartBar(it.ms, it.known, it.current && it.hour < 0, t.axis(r.period, it), t.bar(it)) } }
     val known = r.bars.any { it.known }; val sel = r.bars.getOrNull(picked)
     val none = stringResource(R.string.la_no_data); val spoken = remember(bars) { bars.filter { it.value > 0 }.joinToString(", ") { it.label + " " + t.duration(it.value) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -204,7 +204,7 @@ private fun LazyListScope.songs(ui: ListeningUi, artOf: (String) -> Art?, open: 
 private fun percent(f: Float, t: ListeningText) = (f * 100).let { if (it > 0 && it < 1) "<" + t.number(1) else t.number(it.roundToInt()) } + if (t.number(1) == "1") "%" else "٪"
 @Composable private fun Rank(n: String, moved: Int?) = Column(Modifier.width(34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(n, style = MaterialTheme.typography.titleSmall.merge(Tabular), color = Nana.Muted)
-    if (moved != null && moved != 0) { val d = stringResource(if (moved > 0) R.string.la_up else R.string.la_down, abs(moved)); Icon(if (moved > 0) Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown, d, tint = if (moved > 0) Nana.Accent else Nana.Muted, modifier = Modifier.size(16.dp)) }
+    if (moved != null && moved != 0) { val d = stringResource(if (moved > 0) R.string.la_up else R.string.la_down, abs(moved)); Icon(if (moved > 0) Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown, d, tint = if (moved > 0) Nana.Accent else Nana.Muted, modifier = Modifier.size(20.dp)) }
 }
 
 private fun LazyListScope.artists(ui: ListeningUi, artOf: (String) -> Art?, open: Boolean, toggle: () -> Unit) {
@@ -228,7 +228,7 @@ private fun Albums(ui: ListeningUi, artOf: (String) -> Art?) { val all = ui.repo
 @Composable
 private fun ShareRow(name: String, ms: Long, of: Long, t: ListeningText, swatch: Color? = null, onClick: (() -> Unit)? = null, dim: Boolean = false) = Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick) else Modifier).padding(vertical = 9.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
     if (swatch != null) { Box(Modifier.size(10.dp).background(swatch, CircleShape)); Spacer(Modifier.width(12.dp)) }
-    Text(name, style = MaterialTheme.typography.bodyLarge, color = if (dim) Nana.Muted else Nana.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(name, style = MaterialTheme.typography.bodyLarge, color = if (dim) Nana.Muted else Nana.Text, modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
     Text(t.duration(ms), style = MaterialTheme.typography.labelLarge.merge(Tabular), color = if (dim) Nana.Muted else Nana.Text); Text(percent(ms.toFloat() / of.coerceAtLeast(1), t), style = MaterialTheme.typography.bodySmall.merge(Tabular), color = Nana.Muted, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
 }
 
@@ -260,8 +260,8 @@ private fun Quality(ui: ListeningUi) { val t = rememberListeningText(ui.cal); va
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(R.string.la_by_quality, R.string.la_by_codec, R.string.la_by_output, R.string.la_by_rate).forEachIndexed { i, n -> val on = by == i; Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (on) Nana.Raised2 else Color.Transparent).selectable(on, role = Role.Tab) { by = i }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { Text(stringResource(n), style = MaterialTheme.typography.labelLarge, color = if (on) Nana.Text else Nana.Muted) } } }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Donut(slices.map { it.second }, shades, picked, Modifier.size(112.dp).clearAndSetSemantics { }) { val s = slices.getOrNull(if (picked >= 0) picked else 0); if (s != null) Text(percent(s.second.toFloat() / total.coerceAtLeast(1), t), style = MaterialTheme.typography.titleLarge.merge(Tabular), color = Nana.Text) }
-            Spacer(Modifier.width(18.dp)); Column(Modifier.weight(1f)) { slices.take(6).forEachIndexed { i, (n, ms) -> ShareRow(n, ms, total, t, shades[i % shades.size], { picked = if (picked == i) -1 else i }, picked >= 0 && picked != i) } }
+            Donut(slices.map { it.second }, shades, picked, Modifier.size(100.dp).clearAndSetSemantics { }) { val s = slices.getOrNull(if (picked >= 0) picked else 0); if (s != null) Text(percent(s.second.toFloat() / total.coerceAtLeast(1), t), style = MaterialTheme.typography.titleLarge.merge(Tabular), color = Nana.Text) }
+            Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { slices.take(6).forEachIndexed { i, (n, ms) -> ShareRow(n, ms, total, t, shades[i % shades.size], { picked = if (picked == i) -1 else i }, picked >= 0 && picked != i) } }
         }
         Spacer(Modifier.height(10.dp)); Text(stringResource(R.string.la_quality_note), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
     } }
@@ -298,7 +298,7 @@ fun GoalContent(current: Int, t: ListeningText, onPick: (Int) -> Unit) {
             Text(stringResource(R.string.la_goal_custom), style = MaterialTheme.typography.titleSmall, color = Nana.Text, modifier = Modifier.weight(1f))
             CircleIconButton(Icons.Rounded.Remove, "−5", { custom = (custom - 5).coerceAtLeast(5) }, container = Nana.Raised2); Text(t.duration(custom * 60_000L), style = MaterialTheme.typography.titleSmall.merge(Tabular), color = Nana.Text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 92.dp).padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }); CircleIconButton(Icons.Rounded.Add, "+5", { custom = (custom + 5).coerceAtMost(720) }, container = Nana.Raised2)
         }
-        Spacer(Modifier.height(10.dp)); PillButton(stringResource(R.string.save), { onPick(custom) }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp)); PillButton(stringResource(R.string.la_goal_save), { onPick(custom) }, Modifier.fillMaxWidth())
     }
 }
 

@@ -12,6 +12,7 @@
     <string name="la_goal">هدف روزانه</string>
     <string name="la_goal_body">فقط یک هدف شخصی است. بدون آن هم آمار ثبت می‌شود.</string>
     <string name="la_goal_custom">دلخواه</string>
+    <string name="la_goal_save">ذخیره</string>
     <string name="la_h">%1$d ساعت</string>
     <string name="la_m">%1$d دقیقه</string>
     <string name="la_hm">%1$d ساعت و %2$d دقیقه</string>
@@ -199,10 +200,10 @@
     <string name="aq_off">خاموش</string>
     <string name="aq_on">روشن</string>
     <string name="aq_none">چیزی سیگنال را تغییر نمی‌دهد</string>
-    <string name="aq_pcm16">PCM ۱۶ بیتی</string>
-    <string name="aq_pcm24">PCM ۲۴ بیتی</string>
-    <string name="aq_pcm32">PCM ۳۲ بیتی</string>
-    <string name="aq_float">PCM ۳۲ بیتی اعشاری</string>
+    <string name="aq_pcm16">‏PCM ۱۶ بیتی</string>
+    <string name="aq_pcm24">‏PCM ۲۴ بیتی</string>
+    <string name="aq_pcm32">‏PCM ۳۲ بیتی</string>
+    <string name="aq_float">‏PCM ۳۲ بیتی اعشاری</string>
     <string name="aq_rounded">گرد شده به ۱۶ بیت</string>
     <string name="aq_waiting">برای دیدن مسیر زنده این آهنگ را پخش کن</string>
     <string name="aq_r_speaker">بلندگوی گوشی</string>

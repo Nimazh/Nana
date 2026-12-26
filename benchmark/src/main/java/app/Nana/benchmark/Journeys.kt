@@ -177,3 +177,14 @@ fun MacrobenchmarkScope.readLyrics(times: Int = 3) { openLyrics(); val x = devic
 fun MacrobenchmarkScope.tapLyrics(rounds: Int = 4) { openLyrics(); repeat(rounds) { for (line in listOf("Every line a little brighter", "Salt on paper, ink on stone", "Folded small and carried home")) { device.findObject(By.text(line))?.click(); Thread.sleep(500) } } }
 fun MacrobenchmarkScope.skipWithLyrics(times: Int = 8) { openLyrics(); repeat(times) { device.findObject(By.desc(if (it % 2 == 0) "Next" else "Previous"))?.click(); Thread.sleep(450) } }
 fun MacrobenchmarkScope.queuePanel(times: Int = 4) { if (!openNowPlaying()) return; repeat(times) { device.findObject(By.desc("Queue"))?.click(); device.waitForIdle(); device.pressBack(); device.waitForIdle() } }
+
+// ---- 0.14.0 ----
+
+/** Home → Listening Activity while music plays: periods, scrolling, chart inspection. */
+fun MacrobenchmarkScope.listeningDashboard(times: Int = 2) = repeat(times) {
+    device.wait(Until.hasObject(By.text("Listening today")), WAIT); device.findObject(By.text("Listening today"))?.click(); device.wait(Until.hasObject(By.text("Week")), WAIT); device.waitForIdle()
+    for (p in listOf("Week", "Month", "Year", "Today")) { device.findObject(By.text(p))?.click(); device.waitForIdle() }
+    val x = device.displayWidth / 2; val h = device.displayHeight; repeat(3) { device.swipe(x, h * 3 / 4, x, h / 4, 12); device.waitForIdle() }; repeat(3) { device.swipe(x, h / 4, x, h * 3 / 4, 12); device.waitForIdle() }
+    device.pressBack(); device.waitForIdle()
+}
+fun MacrobenchmarkScope.signalPath(times: Int = 3) { if (!openNowPlaying()) return; repeat(times) { device.findObject(By.descStartsWith("Audio quality"))?.click(); device.waitForIdle(); device.pressBack(); device.waitForIdle() } }

@@ -174,4 +174,18 @@ class NanaBenchmarks(private val glass: Boolean) {
         startupMode = StartupMode.WARM, compilationMode = compilation,
         setupBlock = { launch(glass); ensurePlaying() },
     ) { queuePanel() }
+
+    /** 0.14.0: the dashboard while music plays. */
+    @Test fun listeningDashboardScroll() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { listeningDashboard() }
+
+    /** 0.14.0: badge and signal path. */
+    @Test fun audioSignalPath() = rule.measureRepeated(
+        packageName = PACKAGE, metrics = listOf(FrameTimingMetric()), iterations = 5,
+        startupMode = StartupMode.WARM, compilationMode = compilation,
+        setupBlock = { launch(glass); ensurePlaying() },
+    ) { signalPath() }
 }

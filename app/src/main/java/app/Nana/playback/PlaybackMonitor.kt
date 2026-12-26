@@ -182,7 +182,9 @@ class PlaybackMonitor(
     private fun flat(e: EqPrefs) = if (e.bands.isEmpty()) e.preset == "flat" else e.bands.all { it == 0 }
 
     private var routed: AudioRoute? = null
-    fun onRoute() {
+    /** Android announces a device a moment before it really sends sound there, so look twice. */
+    fun onRoute() { checkRoute(); main.postDelayed({ if (!stopped) checkRoute() }, 800) }
+    private fun checkRoute() {
         val now = Routes.current(audio); if (now == routed) return
         val before = routed; routed = now; path.update { it.copy(route = now, mixerRate = Routes.mixerRate(audio)) }
         if (before != null && before.id != now.id) policy.failed = false

@@ -12,6 +12,7 @@
     <string name="la_goal">Daily goal</string>
     <string name="la_goal_body">A personal target, nothing more. Your statistics work the same without one.</string>
     <string name="la_goal_custom">Custom</string>
+    <string name="la_goal_save">Save</string>
     <string name="la_h">%1$dh</string>
     <string name="la_m">%1$dm</string>
     <string name="la_hm">%1$dh %2$dm</string>

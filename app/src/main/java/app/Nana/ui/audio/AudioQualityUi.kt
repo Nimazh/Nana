@@ -76,7 +76,10 @@ fun FormatTag(i: AudioInfo?) { if (i == null || !i.known) return; Text(if (i.qua
 
 // ---------------- the panel ----------------
 
-@Composable private fun Line(name: String, value: String, strong: Boolean = false) { if (value.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) { Text(name, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, modifier = Modifier.weight(0.44f)); Text(value, style = MaterialTheme.typography.bodyMedium.merge(Tabular).copy(textDirection = TextDirection.Content), color = if (strong) Nana.Accent else Nana.Text, modifier = Modifier.weight(0.56f)) } }
+@Composable private fun Line(name: String, value: String, strong: Boolean = false) { if (value.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) { Text(name, style = MaterialTheme.typography.bodyMedium, color = Nana.Muted, modifier = Modifier.weight(0.44f)); Text(value, style = MaterialTheme.typography.bodyMedium.merge(Tabular).copy(textDirection = TextDirection.Content), color = if (strong) Nana.Accent else Nana.Text, textAlign = startSide(), modifier = Modifier.weight(0.56f)) } }
+/** Latin values keep their own reading direction but stand where the column starts, also in Persian. */
+@Composable private fun startSide() = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) androidx.compose.ui.text.style.TextAlign.Right else androidx.compose.ui.text.style.TextAlign.Left
+private fun joined(parts: List<String>) = parts.filter { it.isNotEmpty() }.joinToString(" · ") { "\u2068$it\u2069" }
 
 /** One stage. The rail on the side joins the stages like a signal line. */
 @Composable
@@ -128,7 +131,7 @@ fun AudioPathContent(track: Track?, info: AudioInfo?, path: AudioPathState?, onS
                     if (x.equalizer) Line(stringResource(R.string.aq_eq), on); if (x.bassBoost) Line(stringResource(R.string.aq_bass), on); if (x.gain != 1f) Line(stringResource(R.string.aq_gain), String.format(java.util.Locale.ROOT, "%.1f dB", 20 * kotlin.math.log10(x.gain.coerceAtLeast(0.001f))))
                     if (x.speed != 1f) Line(stringResource(R.string.aq_speed), times(x.speed)); if (x.pitch != 1f) Line(stringResource(R.string.aq_pitch), times(x.pitch)); if (x.skipSilence) Line(stringResource(R.string.aq_silence), on); if (x.fades) Line(stringResource(R.string.aq_fades), on) }
             }
-            Stage(stringResource(R.string.aq_output)) { Line(stringResource(R.string.aq_mode), modeName(path.mode)); Text(listOf(pcmName(if (out.encoding == AudioFormat.ENCODING_PCM_FLOAT) C.ENCODING_PCM_FLOAT else out.encoding), AudioLabels.rate(out.sampleRate), channels(out.channels)).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = Nana.Text) }
+            Stage(stringResource(R.string.aq_output)) { Line(stringResource(R.string.aq_mode), modeName(path.mode)); Text(joined(listOf(pcmName(if (out.encoding == AudioFormat.ENCODING_PCM_FLOAT) C.ENCODING_PCM_FLOAT else out.encoding), AudioLabels.rate(out.sampleRate), channels(out.channels))), style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = Nana.Text) }
             Stage(stringResource(R.string.aq_device), last = true) {
                 Text(routeName(path.route.kind) + if (path.route.name.isNotEmpty()) " · " + path.route.name else "", style = MaterialTheme.typography.bodyMedium, color = Nana.Text)
                 if (path.route.kind == RouteKind.SPEAKER && path.mixerRate > 0) Text(stringResource(R.string.aq_mixer, AudioLabels.rate(path.mixerRate)), style = MaterialTheme.typography.bodySmall, color = Nana.Muted)
